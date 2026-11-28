@@ -133,12 +133,41 @@ def test_the_preflight_queries_the_declared_name_not_the_path_managers(partner):
         f"{partner} lost the read-back store builder; without it "
         "`get_latest_file_id` merges the path manager's model name into the query"
     )
-    builder = source[source.index("def _build_partner_read_store"):source.index("class ")]
-    assert "store.model_path = None" in builder, (
-        f"{partner}'s read-back store no longer suppresses pipeline-core's automatic "
-        "`name == model_name` filter, so the preflight verifies the views-models "
-        "directory name instead of the declared consumer name. A rename there would "
-        "leave this check green while the delivery went dark (C-77)."
+    # The suppression used to be asserted here by searching this builder's source for
+    # the literal `store.model_path = None`. #362 moved that line into the `_datastore`
+    # factory, which broke the check without changing any behaviour — the weakness of a
+    # textual guard, which fails on a harmless rewrite and would equally have stayed
+    # green had the line moved somewhere it never ran.
+    #
+    # The property is now asserted BEHAVIOURALLY, on the store the builder actually
+    # returns, by
+    # tests/test_store_construction.py::test_the_partner_read_back_store_is_built_with_the_name_filter_suppressed
+    # which is mutation-verified: deleting the suppression, or flipping this call's
+    # argument, reddens it for both partners.
+    #
+    # That test needs pipeline-core, so it SKIPS where pipeline-core is absent, and this
+    # file's checks do not. Review found that removing the textual assertion therefore
+    # left C-77 guarded by nothing at all in an environment without the dependency. So a
+    # structural check stays here as the cheap local backstop — on the call's argument,
+    # not on a line of text, so the move that broke the old one cannot break this one.
+    builder_ast = next(
+        n for n in ast.walk(ast.parse(source))
+        if isinstance(n, ast.FunctionDef) and n.name == "_build_partner_read_store"
+    )
+    suppressed = [
+        kw for call in ast.walk(builder_ast)
+        if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "_datastore"
+        for kw in call.keywords
+        if kw.arg == "keep_model_path"
+        and isinstance(kw.value, ast.Constant)
+        and kw.value.value is False
+    ]
+    assert suppressed, (
+        f"{partner}'s read-back store is no longer built with keep_model_path=False, so "
+        "pipeline-core's automatic `name == model_name` filter is live and the preflight "
+        "verifies the views-models directory name instead of the declared consumer name "
+        "(C-77). The behavioural proof is in tests/test_store_construction.py; this is "
+        "the structural backstop for environments where that file skips."
     )
 
     preflight = _function_source(source, "_assert_delivery_is_findable")
