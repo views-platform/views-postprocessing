@@ -1704,10 +1704,61 @@ which makes it a regression guard rather than a gate. What is **not** settled is
 write scopes: the same edition records `rows.write`, `files.write` and `files.read` as
 console readings only, and names this first delivery as their proof.
 
+**Amended 2026-11-29 — the other end of this entry is owned elsewhere, and it has a home.**
+The gap this entry describes has a twin that no guard on either side can close: nothing here
+can tell a **current** key from a **stale, well-formed, distinct** one. `assert_env_declared`
+checks that a name resolves to something truthy and deliberately never reads the value — that
+is what lets it name the missing variables in an ERROR log when the tuple carries a secret
+slot. The value-level complement, `contract/audience.assert_audience_is_not_the_shelf`, can
+establish only that the audience key differs from the shelf key. A rotated-but-wrong key
+passes both, and the first signal is a 401 after the contract resolution, every manifest
+download and the 888 KB GAUL lookup.
+
+Raised by the **views-models** session on 2026-11-29 after it reproduced the same blind spot
+in its own loader: its validator checked that a name was *exported*, so a function that
+sourced a dotenv file to read one variable silently replaced a freshly rotated
+`APPWRITE_DATASTORE_API_KEY` with the stale value the file still held — exit 0, no warning
+(views-models PR #758, then #760). Nothing in this package can acquire that shape:
+`tests/test_env_declaration.py::test_the_dotenv_borrow_is_dead` enforces the #134 removal by
+AST parse rather than by grep, and it passes. Verified 2026-11-29 — exactly four modules here
+read the environment, all `os.getenv` on one name at a time, and no tracked `.py` or `.sh` in
+this repository is hidden from a search by `.gitignore`.
+
+**Where the design task actually lives**, so the next reader does not re-derive it: the owning
+entry is **views-appwrite C-27** — *rotating a secret value has no propagation mechanism* —
+and it is open. The **Appwrite Seam Contract §9 `O1`** owns the design task and
+**views-appwrite#9** owns the issue. The hazard itself is **§3.1** of views-appwrite
+`docs/ADRs/platform/key_inventory_and_rotation.md` — *"Sourcing a dotenv file to read one name
+silently reinstates every other name in it"* — read at commit **`419b6e9`**, 2026-11-29.
+
+**That commit is not on views-appwrite's `development`.** It is the head of
+`docs/handover-and-literature-close`, delivered by **views-appwrite PR #217** (open, base
+`development`), so both the pin and the section number may move. Re-resolve them rather than
+trusting them; the PR number is the more durable handle of the two. Per this register's
+foreign-ID convention the `C-27` above is **views-appwrite's**, not this file's.
+
+The rule views-appwrite draws from the family of instances is **`419b6e9`**'s own commit
+subject — *"name the family — assert the value that arrives, not that a name exists"*. Cited as
+a commit subject deliberately: the sentence appears in no file at that commit, so quoting it as
+a document rule would be inventing a citation. The views-models session reports **four
+independent instances of the shape**, each found by a different session in a different place;
+that count is **relayed, not checked here**, and the only two this register has measured are
+its own `assert_env_declared` and views-models' loader.
+
+Two things that section settles and this entry should not re-open. It states that the document
+is **not** a rotation mechanism and does not close views-appwrite C-27. And it names
+`tests/test_credential_expiry.py` here as already correct — firing 30 days ahead with an
+acknowledgement escape — and says a second tripwire would be *"building the wrong thing to feel
+busy"*. So the remedy for the expiry half is **C-84**'s date on a calendar, not a validity
+preflight, and that verdict is now agreed across two repositories.
+
 Cross-refs: **vpp_018** (the decision), **C-125** (the other half of this pull request's
-guard lesson), **C-33** (why the two managers are clones), **views-faoapi C-161**
-(the interlock the first enablement is gated on, namespaced per this register's own
-convention).
+guard lesson), **C-128** (the defect in the value-level check, RESOLVED — and the reason this
+entry's limitation was measured rather than assumed), **C-84** (the expiry tripwire this does
+not duplicate), **C-33** (why the two managers are clones), **views-faoapi C-161**
+(the interlock the first enablement is gated on), **views-appwrite C-27** (the rotation
+propagation gap that owns the other end), **#332** (the unproven write scopes), namespaced per
+this register's own convention.
 
 ---
 
