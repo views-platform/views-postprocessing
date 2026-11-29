@@ -86,6 +86,23 @@ This is the whole decision, and the reason it is a decision rather than a prefer
 fallback is the failure. Writing to the shared project *is* what we are trying to prevent,
 so a fallback that writes there converts a refusal into the exact outcome.
 
+**Amended 2026-11-29 (issue #368, register C-128): a pair that cannot be compared is also
+a refusal.** The paragraph above named two things to refuse — a missing project and a
+matching pair — and left out a third, which then went unimplemented for the credentials
+and shipped in 1.5.0: the pair being **unprovable**. If either credential is absent,
+blank, or not a string, nothing has established that the key being written with is not the
+shared key, and the delivery refuses on that ground rather than proceeding.
+
+The reason this needed saying is that it is a *different* reason from the two above. A
+missing project id means there is nowhere to write; a matching pair means one of the two
+connections cannot work. An unprovable pair means neither of those has been determined —
+and the failure mode it produces is the worst of the three, because the natural shape of
+the code is to skip a comparison it cannot make and carry on to report success. A gate
+whose input is missing reports a refusal or a skip. It never reports a pass.
+
+This applies to every value the decision names, both halves of both connections, and it is
+why the check returns the values it compared rather than letting the caller re-read them.
+
 ### §5 A refusal names the coordinate and prints no value
 
 The refusal names the **coordinate names** the operator must compare, the consumer whose

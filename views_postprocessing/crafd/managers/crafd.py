@@ -124,8 +124,10 @@ def _partner_appwrite_config(model_path) -> AppwriteConfig:
         store="crafd_bucket datastore (audience project)",
     )
     # Refuse before building a client. Keyword-only: four same-typed strings transpose,
-    # and a symmetric check passes when they do. The return value is the CHECKED one.
-    audience_project_id = audience.assert_audience_is_not_the_shelf(
+    # and a symmetric check passes when they do. BOTH returned halves are the CHECKED,
+    # stripped ones and both are used below; re-reading either here sends a value nothing
+    # compared (#368 — the key was re-read raw while the project id came from this call).
+    connection = audience.assert_audience_is_not_the_shelf(
         audience_project_id=os.getenv("APPWRITE_CRAFD_PROJECT_ID"),
         shelf_project_id=os.getenv("APPWRITE_DATASTORE_PROJECT_ID"),
         audience_credential=os.getenv("APPWRITE_CRAFD_PUBLISHER_API_KEY"),
@@ -135,8 +137,8 @@ def _partner_appwrite_config(model_path) -> AppwriteConfig:
     return AppwriteConfig(
         path_manager=model_path,
         endpoint=os.getenv("APPWRITE_ENDPOINT"),
-        project_id=audience_project_id,
-        credentials=os.getenv("APPWRITE_CRAFD_PUBLISHER_API_KEY"),
+        project_id=connection.project_id,
+        credentials=connection.credential,
         auth_method="api_key",
         cache_ttl_hours=24,
         bucket_id=os.getenv("APPWRITE_CRAFD_BUCKET_ID"),

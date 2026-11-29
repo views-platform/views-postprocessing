@@ -4,10 +4,10 @@
 |-------------------|--------------------------------------|
 | Project           | views-postprocessing                 |
 | Owner             | Dylan Pinheiro / PRIO MD&D Team      |
-| Last Updated      | 2026-11-27                           |
-| Total Concerns          | 128                                   |
+| Last Updated      | 2026-11-29                           |
+| Total Concerns          | 129                                   |
 | Open Concerns           | 43                                    |
-| Resolved Concerns       | 85                                   |
+| Resolved Concerns       | 86                                   |
 
 ---
 
@@ -178,7 +178,7 @@ that indexes only deleted code is noise.
 
 ### Cluster O: A guard that cannot fail
 **Root cause:** the guards here are declarative — they check code against a stated contract — and the failure that keeps recurring is the *inverse* of a wrong check: a declaration nothing enforces, or a check that cannot fire. Each instance was filed as an unrelated finding. Together they are one review habit, not seven defects.
-**Entries:** C-114 (stubs that can neither fail for a stated reason nor ever flip), C-116 (a bound that permits a year-long escape), C-121 (an assertion that has never executed), C-122 (a launch-axis guard covering one partner of two), C-123 (a declared interface enforced in half), C-108 (two `xfail(strict=True)` deploy gates that have never evaluated their assertions), C-125 (two sound guards removed by an interpreter below the declared floor, the run reporting `passed`) — plus **C-113, RESOLVED 2026-11-12**, the cluster's first discharge — precedent in **C-102** and **C-89, both RESOLVED**.
+**Entries:** C-114 (stubs that can neither fail for a stated reason nor ever flip), C-116 (a bound that permits a year-long escape), C-121 (an assertion that has never executed), C-122 (a launch-axis guard covering one partner of two), C-123 (a declared interface enforced in half), C-108 (two `xfail(strict=True)` deploy gates that have never evaluated their assertions), C-125 (two sound guards removed by an interpreter below the declared floor, the run reporting `passed`) — plus **C-113, RESOLVED 2026-11-12**, the cluster's first discharge, and **C-128, RESOLVED 2026-11-29**, its second — which found a third instance inside its own fix: four assertions written to prove a cluster-O defect closed could not fail, because they tested an INFO log through a WARNING logger — precedent in **C-102** and **C-89, both RESOLVED**.
 **Highest tier:** 2 (C-116)
 **Fix strategy:** not one deletion and not one new guard. Each member is its own small code change — and the cluster exists to stop seven entries reading as seven backlog items when the thing they have in common is a habit at review time: *a guard is not evidence until a mutation proves it can fail.* ADR-014 §2 already states the trap in the obvious alternative — a second declaration to check the first can itself go stale. **C-102** is the resolved precedent and the method: derive the probe from the declaration rather than hardcoding it, so the proof survives the next rotation instead of expiring with it.
 **Resolution scope:** Full per member, and the members are independent — this cluster will not collapse on one change the way **Cluster L** did. What closes together is the habit; what closes one at a time is the code.
@@ -1785,6 +1785,102 @@ Three maintainer-raised intents, assessed and **deliberately deferred** — all 
 ---
 
 ## Resolved Concerns
+
+### C-128: The audience-isolation check reported "distinct credentials" having compared no credentials — RESOLVED
+
+| Field | Value |
+|-------|-------|
+| ID | C-128 |
+| Tier | 2 — structural fragility with a named near-term trigger and a measured instance, in a guard whose entire purpose is to refuse. Not Tier 1: nothing is corrupted and nothing has been delivered through this path, because `product.UPLOAD_ENABLED` is still `False` (C-126). Not Tier 3: the defect is in a released version, and its output is a log line asserting the opposite of what was established. |
+| Source | `/code-review high` on the epic #359 branch, 2026-11-28, then measured directly on seven input pairs. Filed as GitHub issue **#368**. |
+| Trigger | **Fired already and the trigger is rewritten accordingly** (per this register's expired-trigger convention): the defect shipped in **1.5.0**, released 2026-11-25. The trigger that remains is the next guard added to `contract/audience.py` or to any module whose success path logs a claim — check that the claim cannot be reached with its subject uncompared, and prove it with a mutation rather than by reading. |
+| Owner | This repository. Fixed here; no other repository changes. |
+| Location | `views_postprocessing/contract/audience.py` (`assert_audience_is_not_the_shelf`, the credential branch and the INFO success line), `views_postprocessing/crafd/managers/crafd.py` (`_partner_appwrite_config`, where the key was re-read), `tests/test_audience_isolation.py` |
+
+The credential comparison was guarded on its own operands being non-blank strings:
+
+```python
+if (isinstance(audience_credential, str) and isinstance(shelf_credential, str)
+        and audience_credential.strip()
+        and audience_credential.strip() == shelf_credential.strip()):
+```
+
+So a blank, absent or non-string credential **skipped the comparison** and fell through to
+the function's success path, which logs *"audience connection is isolated from the shared
+shelf (distinct projects and distinct credentials, values not logged)"*. It had compared no
+credentials at all.
+
+**Measured 2026-11-28** on the supported interpreter, with the two projects deliberately
+distinct so only the credential half was in question. The first four returned and logged the
+isolation claim; only the fifth refused:
+
+| audience credential | shelf credential | outcome |
+|---|---|---|
+| `None` | `None` | returned, logged "distinct credentials" |
+| `"  "` | `"  "` | returned, logged "distinct credentials" |
+| `""` | `""` | returned, logged "distinct credentials" |
+| `None` | `"shelf-key"` | returned, logged "distinct credentials" |
+| `"same-key"` | `"same-key"` | refused (correct) |
+
+**This is cluster O's polarity, and the same function refuses it correctly twenty lines
+above.** The shelf *project* branch says so in as many words — *"isolation CANNOT BE PROVEN
+and this refuses rather than reporting success. A gate whose input is missing must report a
+refusal or a skip, never a pass (the polarity C-113 was closed to fix)"*. The credential half
+of the same connection did the opposite. **vpp_018 §4** states the delivery refuses when the
+two credentials are equal; it does not contemplate the pair being unprovable, so nothing
+specified that case and nothing reported it.
+
+**Why it was reachable in practice.** `appwrite_env.assert_env_declared` decides membership
+with `not os.getenv(name)`, so it refuses an absent or empty key — but **a single space is
+truthy**. `APPWRITE_CRAFD_PUBLISHER_API_KEY=" "` therefore passed the declaration check and
+reached this function, which was the last place that shape could have been caught. The run
+would have failed as a 401 from inside the delivery, after the contract resolution, every
+manifest download and the 888 KB GAUL lookup — which is precisely the outcome this module's
+docstring says it exists to prevent.
+
+**A second half, same seam: the strip asymmetry.** The function returned only the stripped
+project id, and the manager then re-read the credential with a raw `os.getenv`. The
+docstring argues at length why returning the *checked* project id matters — an unstripped
+value "fails as a 404 after the whole read and transform has run" — and that argument was
+made for one half of the connection and left open for the other. A launcher acquiring the key
+with `$(cat ...)` passed isolation and would have sent a trailing newline in the
+authorization header.
+
+**RESOLVED 2026-11-29 (PR #371).** Both credentials are now refused when absent, blank or
+not a string, with the same "CANNOT BE PROVEN" wording and no value printed (**C-89** — this
+repository is public and its CI logs are world-readable). The function returns a frozen
+`AudienceConnection` carrying both stripped halves, and the manager passes both on rather
+than re-reading either; named fields rather than a two-tuple, because two same-typed strings
+unpacked positionally transpose in silence, which is the mirror image of the hazard that made
+the arguments keyword-only.
+
+**The guard was proven by mutation, not by reading** — eight mutations applied to the real
+files and reverted, all eight caught, including the shipped 1.5.0 shape restored verbatim.
+
+**Cluster O claimed one of its own in the fixing.** Mutation M8 — log the success line
+*before* the credential checks — **survived the entire file**, including the four
+`assert "isolated from the shared shelf" not in caplog.text` assertions written to prove this
+very defect fixed. The success line is logged at **INFO**; the root logger sits at
+**WARNING**; so `caplog.text` was empty and the negative assertion was true of any code
+whatsoever. One of the four was pre-existing, written with C-113's fix. All four now set
+`caplog.at_level(logging.INFO)`, and
+`test_the_success_line_is_captured_when_the_level_is_set` asserts the line **is** seen on the
+happy path, so the negative assertions have an anchor that fails if the line is renamed,
+demoted or removed. M8 is caught by eight tests after the change.
+
+**What this does not establish.** That the real publisher key exists, authenticates, or
+carries its write scopes — none of which a unit test can reach. Those stay with **C-126**
+(the connection cannot be rehearsed without arming a delivery) and **#332** (the write scopes
+are console readings only).
+
+Cross-refs: **C-126** (the limit of what this check can prove, and the launcher coordinate it
+still needs — this entry is a defect *in* the check, not that limit), **C-113** (the polarity,
+and the resolved precedent whose own fix carried one of the four dead assertions), **C-89**
+(no value in any message or log), **C-81** (the fixture clears every `APPWRITE_` name first),
+**C-125** (the interpreter this was measured on), **vpp_018 §4** (the decision that specified
+equality and not unprovability), **#368**, **#327** clause 2.
+
+---
 
 ### C-113: An undeclared `region` skips both coverage gates, and the skip is indistinguishable from the one the code deliberately supports — RESOLVED
 
