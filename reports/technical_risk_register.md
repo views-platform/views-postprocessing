@@ -1733,10 +1733,12 @@ silently reinstates every other name in it"* — read at commit **`419b6e9`**, 2
 
 **That commit is not on views-appwrite's `development`.** It is on
 `docs/handover-and-literature-close`, delivered by **views-appwrite PR #217** (open, base
-`development`). The branch has since advanced to **`23cdf21`** — three further commits, two of
+`development`). The branch has since advanced to **`8c6685a`** — five further commits, three of
 which change what this entry must say and are folded in below. So the pin moves and the line
 numbers move; **the stable handles are PR #217 and `§3.1 rule 2`**, and that is what to cite.
-The views-appwrite session has undertaken to report a merge, a rebase or a renumbering. Per this register's
+Confirmed by the views-appwrite session 2026-11-29 and re-checked here: §3.1's heading and its
+rule numbering are unchanged across all five commits — only line numbers moved. That session has
+undertaken to report a merge, a rebase or a renumbering. Per this register's
 foreign-ID convention the `C-27` above is **views-appwrite's**, not this file's.
 
 **The rule is in the document body, and the paragraph above was wrong to say otherwise —
@@ -1793,6 +1795,16 @@ guard forbids the *mechanism* rather than the symptom, and it **parses rather th
 matters on this platform because the shell's `grep` skips paths a `.gitignore` matches — so a
 text-search guard can report clean while the thing it forbids sits in a tracked file. Our own
 mis-citation above is that hazard in its milder form.
+
+**The mis-citation above now has a second home, and it closed a gap in views-appwrite's own
+records.** `8c6685a` adds the generalisation to §3.1 — *"a negative result from a search is
+evidence about the search, not about the code"* — verified here at that commit with a positive
+control, which is the practice the lesson prescribes. That session reports it bridged two
+warnings it had been keeping apart as unrelated: the `grep`-skips-`.gitignore` note filed as a
+tooling quirk, and §3.1 filed as a credential hazard. They are one shape — *the tool reported on
+the name of the thing rather than on the thing, and the answer was no* — and both near misses are
+recorded there, theirs and ours, on the stated grounds that one alone reads as carelessness and
+two read as a mechanism. The same reasoning is why this entry keeps its own.
 
 **On the count of instances.** The views-models session reports **four**; that count stays
 **relayed, not checked here**. This register has measured two: its own `assert_env_declared` and
