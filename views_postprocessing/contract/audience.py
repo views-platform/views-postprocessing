@@ -30,6 +30,14 @@ naming the coordinate. The same copy-paste that fills the audience project slot 
 shelf's value fills the key slot the same way. Credentials are compared and **never
 printed, logged or included in a message**; the comparison needs neither.
 
+**Both halves are checked the SAME WAY, which they were not until #368.** The credential
+comparison used to be guarded on the operands being non-blank strings, so a blank or
+absent key skipped the comparison and fell through to the success log — which then said
+*"distinct projects and distinct credentials"* having compared no credentials at all. That
+is the self-certifying pass this file already refuses for the shelf project id in as many
+words, and it was measured on five input pairs before being fixed (issue #368, register
+C-128). A gate whose input is missing reports a refusal or a skip, never a pass.
+
 **Why ``contract/`` and not ``delivery/``.** ADR-012 puts representation-free invariants —
 *what makes a delivery valid* — in ``delivery/``, and partner-neutral machinery — *how a
 delivery is built* — in ``contract/``. Nothing has been delivered when this refuses, and
@@ -43,8 +51,24 @@ in a unit test.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AudienceConnection:
+    """The two checked, stripped halves of the audience connection.
+
+    Named fields rather than a two-tuple, for the same reason this module's arguments are
+    keyword-only: two same-typed strings unpacked positionally transpose in silence, and a
+    transposed unpacking would put the credential into the ``X-Appwrite-Project`` header
+    and the project id into the auth header. Frozen, because the caller's whole job is to
+    pass on the values that were checked rather than values of its own (#368).
+    """
+
+    project_id: str
+    credential: str
 
 
 class AudienceIsolationError(ValueError):
@@ -75,8 +99,8 @@ def assert_audience_is_not_the_shelf(
     audience_credential: str | None,
     shelf_credential: str | None,
     consumer: str,
-) -> str:
-    """Return the audience project id, stripped — or refuse.
+) -> AudienceConnection:
+    """Return the audience connection's two checked, stripped halves — or refuse.
 
     Every parameter is keyword-only, and that is load-bearing rather than style: the four
     values are same-typed strings read from four similarly spelled coordinates, so a
@@ -93,17 +117,22 @@ def assert_audience_is_not_the_shelf(
         consumer: the declared consumer name, for the message (e.g. ``"un_crafd"``).
 
     Returns:
-        ``audience_project_id.strip()`` — the value that was *checked*. Returning the
-        unstripped original would hand the Appwrite client a value this function never
+        An ``AudienceConnection`` holding the stripped audience project id and the
+        stripped audience credential — the two values that were *checked*. Returning an
+        unstripped value would hand the Appwrite client something this function never
         compared: a launcher reading a coordinate out of a file gets a trailing newline,
         the comparison passes on the stripped forms, and the raw value goes into an HTTP
-        header to fail as a 404 after the whole read and transform has run. The caller
-        uses the return value rather than re-reading the environment, because a second
-        read is a second chance to read the wrong coordinate name.
+        header to fail as a 404 (project) or a 401 (key) after the whole read and
+        transform has run. **Both halves are returned, because until #368 only the
+        project was** — the caller re-read the key from the environment, so the stripping
+        argument above was made for one half and left open for the other. The caller uses
+        the return value rather than re-reading the environment, because a second read is
+        a second chance to read the wrong coordinate name.
 
     Raises:
-        AudienceIsolationError: if either project id is absent or blank, if the two
-            projects are the same, or if the two credentials are the same.
+        AudienceIsolationError: if either project id or either credential is absent,
+            blank or not a string, if the two projects are the same, or if the two
+            credentials are the same.
     """
     if not isinstance(audience_project_id, str) or not audience_project_id.strip():
         _refuse(
@@ -136,12 +165,30 @@ def assert_audience_is_not_the_shelf(
             "this repository is public and its CI logs are world-readable (register "
             "C-89). Compare the two names in the launcher's environment."
         )
-    if (
-        isinstance(audience_credential, str)
-        and isinstance(shelf_credential, str)
-        and audience_credential.strip()
-        and audience_credential.strip() == shelf_credential.strip()
-    ):
+    if not isinstance(audience_credential, str) or not audience_credential.strip():
+        _refuse(
+            f"{consumer}: the audience key coordinate is absent or blank, so isolation "
+            "CANNOT BE PROVEN and this refuses rather than reporting success. Two things "
+            "are wrong at once and either alone is enough: there is no credential to "
+            "authenticate the audience connection with, and there is nothing to compare "
+            "against the shelf's key. The earlier shape of this check skipped the "
+            "comparison in exactly this case and then logged that the two credentials "
+            "were distinct (#368) — the same polarity C-113 was closed to fix, which the "
+            "shelf-project branch of this function already refuses in as many words. A "
+            "single space passes an is-it-declared check because it is truthy, so this "
+            "is the only place that shape is caught."
+        )
+    if not isinstance(shelf_credential, str) or not shelf_credential.strip():
+        _refuse(
+            f"{consumer}: the shelf key coordinate is absent or blank, so isolation "
+            "CANNOT BE PROVEN and this refuses rather than reporting success. The "
+            "audience key is present, so a run could proceed and fail nowhere — but "
+            "nothing has established that the key being written with is not the shelf's, "
+            "which is the whole question (#327 clause 2, #368). On the delivery's own "
+            "path the shelf coordinate is asserted before this is reached, so reaching "
+            "it here means the launcher exported the audience names and not the shelf's."
+        )
+    if audience_credential.strip() == shelf_credential.strip():
         _refuse(
             f"{consumer}: the audience and the shelf resolve to the SAME credential. The "
             "two projects differ, so the project check above passed — but an Appwrite key "
@@ -153,9 +200,16 @@ def assert_audience_is_not_the_shelf(
     # Logged at INFO because the delivery's own audit trail should record that it addressed
     # a project of its own — but see C-89: no VALUE is logged, only the fact that the two
     # connections differ. The coordinate NAME is the operator's handle for this.
+    #
+    # Every word of this line is now earned: reaching it means four values were present
+    # and both pairs were compared. Before #368 the credential half of the claim could be
+    # reached having compared nothing, which is what made the line a lie rather than a log.
     logger.info(
         "%s: audience connection is isolated from the shared shelf (distinct projects and "
         "distinct credentials, values not logged).",
         consumer,
     )
-    return audience_project_id.strip()
+    return AudienceConnection(
+        project_id=audience_project_id.strip(),
+        credential=audience_credential.strip(),
+    )

@@ -9,6 +9,38 @@ This file exists because the version number was the only signal a consumer got
 (register C-111). Releases before 1.2.0 are summarised from their tags rather than
 reconstructed in detail.
 
+## Unreleased
+
+**A CRAF'd run with a blank or missing publisher key now stops at the start instead of
+failing in the middle.** Nothing delivers through this path yet, so no run changes
+behaviour today — but if you pin an unreleased build and launch the CRAF'd postprocessor,
+this is the difference you would see.
+
+### What changed for a consumer
+
+1.5.0 promised that the delivery refuses unless it can show that CRAF'd's own Appwrite
+connection is not the shared one. For the **key** half of that connection, it did not. The
+check compared the two keys only when both held a non-blank value; when either was blank or
+unset it skipped the comparison and reported success, writing a line to the run log saying
+the two connections used distinct credentials. It had compared no credentials.
+
+A key set to a single space is the case that mattered, because a space passes the
+is-it-declared check that catches an empty one. Such a run proceeded past the check,
+resolved the contract run, downloaded every manifest, loaded the 888 KB boundary lookup, and
+then failed as an authentication error from inside the delivery. It now stops before any of
+that work, names which two key coordinates to compare, and prints no value.
+
+A key with a trailing newline — what `$(cat ...)` produces — also used to reach the Appwrite
+client unchanged, because the check stripped the value it compared and the code then re-read
+the raw one. Both halves of the connection are now passed on as checked.
+
+**Nothing else changes.** No new environment values, no new required coordinates, and the
+UN-FAO path is untouched. If your launcher exports a real key, this release is invisible to
+you.
+
+Issue #368, register C-128, and `docs/ADRs/018_one_audience_one_connection.md` §4 is amended
+to say that a pair which cannot be compared is a refusal — which it did not say before.
+
 ## 1.5.0 — 2026-11-27
 
 **The CRAF'd delivery writes into CRAF'd's own Appwrite project.** If you pin this package
