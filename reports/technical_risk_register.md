@@ -1731,14 +1731,21 @@ and it is open. The **Appwrite Seam Contract §9 `O1`** owns the design task and
 `docs/ADRs/platform/key_inventory_and_rotation.md` — *"Sourcing a dotenv file to read one name
 silently reinstates every other name in it"* — read at commit **`419b6e9`**, 2026-11-29.
 
-**That commit is not on views-appwrite's `development`.** It is on
-`docs/handover-and-literature-close`, delivered by **views-appwrite PR #217** (open, base
-`development`). The branch has since advanced to **`8c6685a`** — five further commits, three of
-which change what this entry must say and are folded in below. So the pin moves and the line
-numbers move; **the stable handles are PR #217 and `§3.1 rule 2`**, and that is what to cite.
-Confirmed by the views-appwrite session 2026-11-29 and re-checked here: §3.1's heading and its
-rule numbering are unchanged across all five commits — only line numbers moved. That session has
-undertaken to report a merge, a rebase or a renumbering. Per this register's
+**`8c6685a` is on views-appwrite's `development`** — views-appwrite **PR #217** merged
+2026-11-29 as merge commit `79181cd`. *(This paragraph said the opposite for about five hours,
+while #217 was open; it is corrected rather than rewritten, because the pin surviving a merge is
+the thing worth having recorded.)*
+
+**It merged as a merge commit, not a squash, so the pinned history survives.** Verified here
+rather than relayed: `git merge-base --is-ancestor` returns true on `development` for both
+`8c6685a` and the original `419b6e9`. A squash would have made both unreachable and left this
+entry pointing at nothing, which is the ordinary way a pinned cross-repo citation dies.
+
+**§3.1's heading and rule numbering are unchanged** — section at line 145, rule 2 at line 210 on
+`development`, identical to their positions across all five commits of that branch. Only line
+numbers ever moved, which is why **the stable handles are `§3.1 rule 2` and PR #217**, and why
+this entry forbids citing a line number. The views-appwrite session reports a merge, a rebase or
+a renumbering; it reported this one unprompted. Per this register's
 foreign-ID convention the `C-27` above is **views-appwrite's**, not this file's.
 
 **The rule is in the document body, and the paragraph above was wrong to say otherwise —
