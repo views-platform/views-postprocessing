@@ -1727,12 +1727,23 @@ this repository is hidden from a search by `.gitignore`.
 **Where the design task actually lives**, so the next reader does not re-derive it: the owning
 entry is **views-appwrite C-27** — *rotating a secret value has no propagation mechanism* —
 and it is open. The **Appwrite Seam Contract §9 `O1`** owns the design task and
-**views-appwrite#9** owns the issue. The evidence and the current inventory are in
-views-appwrite `docs/ADRs/platform/key_inventory_and_rotation.md`, read at commit
-**`bf39b3c`** (*"a rotation is verified by the value that arrives, not by the name"*,
-2026-11-29). **That commit is on the branch `docs/handover-and-literature-close` and is not
-merged**, so this pin may move; re-resolve it rather than trusting it. Per this register's
+**views-appwrite#9** owns the issue. The hazard itself is **§3.1** of views-appwrite
+`docs/ADRs/platform/key_inventory_and_rotation.md` — *"Sourcing a dotenv file to read one name
+silently reinstates every other name in it"* — read at commit **`419b6e9`**, 2026-11-29.
+
+**That commit is not on views-appwrite's `development`.** It is the head of
+`docs/handover-and-literature-close`, delivered by **views-appwrite PR #217** (open, base
+`development`), so both the pin and the section number may move. Re-resolve them rather than
+trusting them; the PR number is the more durable handle of the two. Per this register's
 foreign-ID convention the `C-27` above is **views-appwrite's**, not this file's.
+
+The rule views-appwrite draws from the family of instances is **`419b6e9`**'s own commit
+subject — *"name the family — assert the value that arrives, not that a name exists"*. Cited as
+a commit subject deliberately: the sentence appears in no file at that commit, so quoting it as
+a document rule would be inventing a citation. The views-models session reports **four
+independent instances of the shape**, each found by a different session in a different place;
+that count is **relayed, not checked here**, and the only two this register has measured are
+its own `assert_env_declared` and views-models' loader.
 
 Two things that section settles and this entry should not re-open. It states that the document
 is **not** a rotation mechanism and does not close views-appwrite C-27. And it names
