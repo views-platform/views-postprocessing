@@ -1731,19 +1731,86 @@ and it is open. The **Appwrite Seam Contract §9 `O1`** owns the design task and
 `docs/ADRs/platform/key_inventory_and_rotation.md` — *"Sourcing a dotenv file to read one name
 silently reinstates every other name in it"* — read at commit **`419b6e9`**, 2026-11-29.
 
-**That commit is not on views-appwrite's `development`.** It is the head of
+**That commit is not on views-appwrite's `development`.** It is on
 `docs/handover-and-literature-close`, delivered by **views-appwrite PR #217** (open, base
-`development`), so both the pin and the section number may move. Re-resolve them rather than
-trusting them; the PR number is the more durable handle of the two. Per this register's
+`development`). The branch has since advanced to **`8c6685a`** — five further commits, three of
+which change what this entry must say and are folded in below. So the pin moves and the line
+numbers move; **the stable handles are PR #217 and `§3.1 rule 2`**, and that is what to cite.
+Confirmed by the views-appwrite session 2026-11-29 and re-checked here: §3.1's heading and its
+rule numbering are unchanged across all five commits — only line numbers moved. That session has
+undertaken to report a merge, a rebase or a renumbering. Per this register's
 foreign-ID convention the `C-27` above is **views-appwrite's**, not this file's.
 
-The rule views-appwrite draws from the family of instances is **`419b6e9`**'s own commit
-subject — *"name the family — assert the value that arrives, not that a name exists"*. Cited as
-a commit subject deliberately: the sentence appears in no file at that commit, so quoting it as
-a document rule would be inventing a citation. The views-models session reports **four
-independent instances of the shape**, each found by a different session in a different place;
-that count is **relayed, not checked here**, and the only two this register has measured are
-its own `assert_env_declared` and views-models' loader.
+**The rule is in the document body, and the paragraph above was wrong to say otherwise —
+corrected 2026-11-29 the same day, by the views-appwrite session.** §3.1 carries three numbered
+rules for the seam, and **rule 2** is the one that matters here:
+
+> **Assert the value that arrives, never that a name exists.** A presence check is not a
+> verification step. It cannot distinguish a rotated key from a stale one, a key from whitespace,
+> or one identity's key from another's — and all three have now happened.
+
+**Cite it as §3.1 rule 2, never by line number** — it was line 195 at `419b6e9` and line 210 at
+`23cdf21`, and it will move again.
+
+**Why this register first recorded it as a commit subject, because the mechanism is the register's
+own subject.** The search was `git grep -n "assert the value that arrives"` — **case-sensitive**,
+for the wording of the commit *subject* (*"not that a name exists"*), against a document body that
+says *"**never** that a name exists"* and opens the rule with a capital `A`. Two near misses in one
+command, and the result was a confident *no match* on text that was present. The views-appwrite
+session reports its own first search missing the same line for the adjacent reason — lowercase
+`assert` against a capitalised sentence. **That is rule 2 restated as a search: the command
+reported on the name of the thing rather than on the thing, and both sides believed it.** The
+correction here is not that the citation was wrong; it is that a negative grep result was taken as
+evidence.
+
+**A prohibition is attached to rule 2, and this repository must not lose it in a later tidy-up.**
+The document states that verification *must not render the value*, and that **a digest is not an
+escape hatch** — a short secret's digest is brute-forceable, so emitting one emits the secret
+slowly. So rule 2 means comparing in memory against what the loader recorded it set, never
+emitting either side and never writing a digest to a log or an artefact: *the comparison's output
+is a name and a verdict.*
+
+**This repository already satisfies that, and it is guarded. Verified 2026-11-29.**
+`appwrite_env.assert_env_declared` decides membership with `os.getenv(name)` being falsy and never
+reads the value, which is the only reason its ERROR log can name the missing variables when the
+tuple carries a secret slot. `tests/test_env_declaration.py::test_the_environment_refusal_logs_names_and_never_values`
+pins the consequence: it sets a sentinel secret, triggers the refusal, and asserts the sentinel
+reaches no log record and that the name of the *set* secret does not appear at all. **The hazard to
+watch is a well-meant change that applies rule 2 to that function without reading the
+prohibition** — reading values there is permitted by the rule, but emitting them is what the test
+forbids, and the test guards the output rather than the property.
+
+**The counterweight, which the document now carries and which this entry should not recommend the
+rule without.** Applying rule 3 — treat whitespace as absent and `unset` the name — **destroys
+information**: a mistyped key and a key nobody set then arrive downstream as the same absence. The
+platform's only remaining copy of that distinction is the loader's own report, which is why
+views-models registered it as **views-models C-202** with a test requiring its blank and absent
+messages to stay distinguishable. This register endorsed the `unset` on the asymmetry argument —
+the loader has read the value and this package deliberately has not, so the check belongs where the
+information is — and the information loss is the price of that, not an oversight in it.
+
+**The document also now records this repository's structural immunity** (`23cdf21`), written up as a
+guard shape to copy rather than a result to note, for the two reasons this entry gives above: the
+guard forbids the *mechanism* rather than the symptom, and it **parses rather than greps**, which
+matters on this platform because the shell's `grep` skips paths a `.gitignore` matches — so a
+text-search guard can report clean while the thing it forbids sits in a tracked file. Our own
+mis-citation above is that hazard in its milder form.
+
+**The mis-citation above now has a second home, and it closed a gap in views-appwrite's own
+records.** `8c6685a` adds the generalisation to §3.1 — *"a negative result from a search is
+evidence about the search, not about the code"* — verified here at that commit with a positive
+control, which is the practice the lesson prescribes. That session reports it bridged two
+warnings it had been keeping apart as unrelated: the `grep`-skips-`.gitignore` note filed as a
+tooling quirk, and §3.1 filed as a credential hazard. They are one shape — *the tool reported on
+the name of the thing rather than on the thing, and the answer was no* — and both near misses are
+recorded there, theirs and ours, on the stated grounds that one alone reads as carelessness and
+two read as a mechanism. The same reasoning is why this entry keeps its own.
+
+**On the count of instances.** The views-models session reports **four**; that count stays
+**relayed, not checked here**. This register has measured two: its own `assert_env_declared` and
+views-models' loader. The views-appwrite session reports checking two itself in views-models at
+`d05f050d`, and labels the remaining ones *read* in its own document — so no one has claimed four
+as measured, and this entry should not either.
 
 Two things that section settles and this entry should not re-open. It states that the document
 is **not** a rotation mechanism and does not close views-appwrite C-27. And it names
