@@ -4,9 +4,9 @@
 |-------------------|--------------------------------------|
 | Project           | views-postprocessing                 |
 | Owner             | Dylan Pinheiro / PRIO MD&D Team      |
-| Last Updated      | 2026-11-29                           |
-| Total Concerns          | 129                                   |
-| Open Concerns           | 43                                    |
+| Last Updated      | 2026-12-01                           |
+| Total Concerns          | 130                                   |
+| Open Concerns           | 44                                    |
 | Resolved Concerns       | 86                                   |
 
 ---
@@ -1869,6 +1869,36 @@ nothing in this repository enforces.
 Cross-refs: **vpp_018** (states the dependency), **C-126** (the same first armed run is what
 would surface a container fault), **views-appwrite#201** (the registry's missing project
 containment, namespaced per this register's own convention).
+
+---
+
+### C-129: A gate citation that points at another repository's issue goes stale with no event here — measured four times, and the same two declarations have now done it twice
+
+| Field | Value |
+|-------|-------|
+| ID | C-129 |
+| Tier | 3 — no correctness or data risk. Registered because the decayed sentence is read at exactly the moment it does the most damage: by whoever is deciding whether a delivery may be armed, telling them they are blocked when they are not. |
+| Source | Relay from the `views-appwrite` session, 2026-12-01; verified here against that repository's `main` before being written down |
+| Trigger | When a docstring, CIC or issue in this repository is about to name another repository's issue, ADR or þing verdict as the **reason an interlock is closed** — pin the citation to a commit and name what would have to be read to confirm it still holds, or cite a fact of ours instead. |
+| Owner | This repository. |
+| Location | `views_postprocessing/crafd/product.py` and `views_postprocessing/unfao/product.py` (the `UPLOAD_ENABLED` paragraph in each); `docs/CICs/CRAFDPostProcessorManager.md` §3 |
+
+**The shape.** This repository closes an interlock and records *why* by citing an open question in a sibling repository. That question is then answered there. Nothing happens here — no test reddens, no file changes, no notification arrives — so the sentence keeps asserting a live gate that no longer exists. It is not a pointer that broke; it is a claim that quietly became false, which is the harder half of **C-107**.
+
+**Four measured instances, in the order they were found:**
+
+| Our citation | Answered | Found here | Gap |
+|---|---|---|---|
+| faoapi's C-161 closure notice (`unfao/product.py`) | 2026-07-20 | #294, 2026-08-26 | 37 days |
+| views-crafdapi#53 selection guard (`crafd/product.py`) | 2026-08-12 | 2026-08-26 | 14 days |
+| views-crafdapi#180 (issue #355's premise) | 2026-11-02 | 2026-11-29 | 27 days |
+| **views-appwrite#171** (both declarations, the CIC) | **2026-11-11** | **2026-12-01**, relayed | **20 days** |
+
+**The recurrence is the finding, not the staleness.** The first two were discharged together on 2026-08-26 by a falsification audit whose S5 stub asserted *"neither product names a precondition that has already been satisfied"* (`tests/test_falsification_release_readiness.py:129-133`). The fix was to move both citations onto views-appwrite#171 — *the gate that actually holds*. Nineteen days ago that gate was answered yes too, and the same two files said the same wrong kind of thing again. **The audit found the instances and the remedy re-created the mechanism**, because what was wrong was never which gate was named: it was naming an external gate at all in a sentence nothing here can check.
+
+**What the correction does and does not fix (2026-12-01, PR for #339).** Both declarations and the CIC now state the gate as a fact of ours — *the upload path has never run against a real store* — with views-appwrite#171's answer recorded as history and pinned to `appwrite-seam-v1.9.3` / `2e59ba2`. That removes this instance and makes the next one visible as a pin rather than as prose. It does **not** add a mechanism: nothing here watches a sibling's issue state, and C-107's objection under ADR-014 §3 (a guard that fires on ordinary prose gets deleted) applies to any scan that would. The trigger above is a review step, deliberately, not a test.
+
+Cross-refs: **C-107** (the unscanned docstring corpus — the same rot, in-repo cause), **C-109** (citation decay inside the register), **C-84** (the fallback for the unproven write scopes, expired 2026-11-17), **#339** (this instance), **#18** (unblocked by the answer), **#332** (what actually gates the FAO write), **views-appwrite#171** (namespaced per this register's own convention).
 
 ---
 

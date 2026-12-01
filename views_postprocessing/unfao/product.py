@@ -21,12 +21,18 @@ The constants and their contract homes:
   contract amendment.
 - ``UPLOAD_ENABLED`` — the §11.4 upload interlock: ``False`` means the sink writes
   artifacts locally and never calls the store. Overriding requires an explicit
-  launch-config declaration (wired in the sink story). The consumer-side precondition
-  this once named — faoapi's C-161 closure notice — was **met 2026-07-20**, its
-  residual shipping in faoapi v1.5.4 on 2026-08-21.
-  What gates it now is **ours**: the upload path has never run against a real store —
-  þing-02 D2 forbids testing against production and the org holds no other project
-  (#18). That decision is **views-appwrite#171**.
+  launch-config declaration (wired in the sink story). The precondition this once named
+  was met on 2026-07-20 (faoapi's C-161 closure notice, residual shipped in faoapi
+  v1.5.4); register **C-129** keeps that history.
+  What gates it now is **ours**: the upload path has never run against a real store. This
+  delivery writes with `APPWRITE_DATASTORE_API_KEY` (console key `pipeline-core-writer`),
+  whose `files.write` and `documents.write` have never been exercised (**#332**), and seam
+  contract §8 holds that *a scope set is proven by a request, never by a call-site trace*.
+  The fallback kept for exactly this expired 2026-11-17 (**C-84**), so a missing scope now
+  fails the write and the remedy is an operator console edit. **The reason it could not be
+  rehearsed is gone:** **views-appwrite#171 was answered yes** on 2026-11-11 and the
+  operator created a non-production project, which unblocks #18. Production stays
+  forbidden. Pinned citation in register **C-129**.
 """
 
 from __future__ import annotations
