@@ -27,12 +27,16 @@ The constants and their contract homes:
   it is a contract amendment.
 - ``UPLOAD_ENABLED`` — the §11.4 upload interlock: ``False`` means the sink writes
   artifacts locally and never calls the store. Overriding requires an explicit
-  launch-config declaration. The consumer-side precondition this once named — the
-  views-crafdapi selection guard in production — was **met 2026-08-12**
-  (views-crafdapi#53).
-  What gates it now is **ours**: the upload path has never run against a real store —
-  þing-02 D2 forbids testing against production and the org holds no other project
-  (#18). That decision is **views-appwrite#171**.
+  launch-config declaration. The precondition this once named was met on 2026-08-12
+  (views-crafdapi#53); register **C-129** keeps that history.
+  What gates it now is **ours**: the upload path has never run against a real store, and
+  no write has been made with `APPWRITE_CRAFD_PUBLISHER_API_KEY`, so its write scopes are
+  proven by nothing (seam contract §8 — *a scope set is proven by a request, never by a
+  call-site trace*). **The reason it could not be rehearsed is gone:** the org held only
+  the shared `Datastore` and þing-02 D2 bars production, but **views-appwrite#171 was
+  answered yes** on 2026-11-11 and the operator created a non-production project that
+  day, which unblocks #18. Production stays forbidden; the pinned citation and the
+  twenty-day staleness are register **C-129**.
 """
 
 from __future__ import annotations

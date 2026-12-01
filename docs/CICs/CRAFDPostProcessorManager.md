@@ -73,10 +73,17 @@ without either being wrong — CRAF'd naming an additional target is an Amendmen
 to `crafd/product.py` alone.
 
 **Both partners are gated closed.** `product.UPLOAD_ENABLED` is `False` in each, and the
-gate that holds is the same one for both: **views-appwrite#171**, the non-production
-Appwrite project decision, without which the upload path cannot be rehearsed against a
-real store (#18). The partner-specific preconditions in the table above are satisfied and
-no longer gate anything.
+gate that holds is the same one for both: **the upload path has never run against a real
+store**. The partner-specific preconditions in the table above are satisfied and no longer
+gate anything.
+
+**views-appwrite#171 is no longer the gate — it was answered yes on 2026-11-11.** Until
+then the organisation held only the shared `Datastore` project and þing-02 D2 forbids
+testing against production, so the rehearsal was impossible rather than undone. The
+operator created a non-production project at þing-04 G2 that day, which unblocks #18. The
+rehearsal is now this repository's to run; testing against PRODUCTION is still forbidden.
+This CIC named a satisfied precondition as the live gate for nineteen days, which is the
+**second** time these declarations have done so — see register C-129.
 
 ## 4. The uncertainty surface is the consumer's, not this class's
 

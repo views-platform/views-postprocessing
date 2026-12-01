@@ -24,6 +24,25 @@ logger = logging.getLogger(__name__)
 
 
 
+def _datastore(config: AppwriteConfig, *, keep_model_path: bool) -> DatastoreModule:
+    """The ONE place this package constructs a prediction store (#362, epic #359).
+
+    *A seam you cannot switch from outside the code is not a seam* (Feathers, ch. 4).
+
+    ``keep_model_path`` has no default: the two settings are two different query
+    behaviours and the wrong one is silent. ``False`` clears ``model_path``, suppressing
+    pipeline-core's automatic ``name == model_name`` filter, which **overwrites** a name
+    the caller supplied rather than narrowing it (C-77). ``True`` keeps it — only the
+    partner WRITE store wants that, because ``upload_data`` falls back to
+    ``model_path.model_name`` when ``name`` is ``None``. Both measured on the real store
+    in ``tests/test_store_construction.py``, which is where that reasoning lives.
+    """
+    store = DatastoreModule(appwrite_file_manager_config=config)
+    if not keep_model_path:
+        store.model_path = None
+    return store
+
+
 def _build_prod_forecasts_store(ensemble_name: str | None) -> DatastoreModule:
     """The shared internal store (ADR-013's "shared shelf"), built from the
     launcher-assembled environment (validated fail-loud; þing-01 #134 — no dotenv is
@@ -72,12 +91,8 @@ def _build_prod_forecasts_store(ensemble_name: str | None) -> DatastoreModule:
         database_id=os.getenv("APPWRITE_METADATA_DATABASE_ID"),
         database_name=os.getenv("APPWRITE_METADATA_DATABASE_NAME"),
     )
-    datastore = DatastoreModule(appwrite_file_manager_config=appwrite_config)
-    # Suppress the automatic name==model_name filter (see docstring). model_path is used
-    # by DatastoreModule only for that injection and for uploads; the contract read
-    # neither uploads nor performs any model-scoped lookup.
-    datastore.model_path = None
-    return datastore
+    # The contract read neither uploads nor looks anything up by model name.
+    return _datastore(appwrite_config, keep_model_path=False)
 
 
 def _build_partner_store(*, config: AppwriteConfig) -> DatastoreModule:
@@ -86,7 +101,8 @@ def _build_partner_store(*, config: AppwriteConfig) -> DatastoreModule:
     Takes the config, not the path manager, so one delivery resolves the audience
     connection once and the C-94 read-back verifies what the write used (vpp_018 §3).
     """
-    return DatastoreModule(appwrite_file_manager_config=config)
+    # The one store in this package that keeps its model_path; `_datastore` says why.
+    return _datastore(config, keep_model_path=True)
 
 
 def _partner_appwrite_config(model_path) -> AppwriteConfig:
@@ -108,8 +124,10 @@ def _partner_appwrite_config(model_path) -> AppwriteConfig:
         store="crafd_bucket datastore (audience project)",
     )
     # Refuse before building a client. Keyword-only: four same-typed strings transpose,
-    # and a symmetric check passes when they do. The return value is the CHECKED one.
-    audience_project_id = audience.assert_audience_is_not_the_shelf(
+    # and a symmetric check passes when they do. BOTH returned halves are the CHECKED,
+    # stripped ones and both are used below; re-reading either here sends a value nothing
+    # compared (#368 — the key was re-read raw while the project id came from this call).
+    connection = audience.assert_audience_is_not_the_shelf(
         audience_project_id=os.getenv("APPWRITE_CRAFD_PROJECT_ID"),
         shelf_project_id=os.getenv("APPWRITE_DATASTORE_PROJECT_ID"),
         audience_credential=os.getenv("APPWRITE_CRAFD_PUBLISHER_API_KEY"),
@@ -119,8 +137,8 @@ def _partner_appwrite_config(model_path) -> AppwriteConfig:
     return AppwriteConfig(
         path_manager=model_path,
         endpoint=os.getenv("APPWRITE_ENDPOINT"),
-        project_id=audience_project_id,
-        credentials=os.getenv("APPWRITE_CRAFD_PUBLISHER_API_KEY"),
+        project_id=connection.project_id,
+        credentials=connection.credential,
         auth_method="api_key",
         cache_ttl_hours=24,
         bucket_id=os.getenv("APPWRITE_CRAFD_BUCKET_ID"),
@@ -138,9 +156,7 @@ def _build_partner_read_store(*, config: AppwriteConfig) -> DatastoreModule:
     views-models directory name, which equals the declared consumer name only by
     coincidence (**C-77**). C-94 records why it reuses the write key.
     """
-    store = DatastoreModule(appwrite_file_manager_config=config)
-    store.model_path = None
-    return store
+    return _datastore(config, keep_model_path=False)
 
 
 def _assert_delivery_is_findable(

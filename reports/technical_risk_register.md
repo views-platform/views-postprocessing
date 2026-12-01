@@ -4,10 +4,10 @@
 |-------------------|--------------------------------------|
 | Project           | views-postprocessing                 |
 | Owner             | Dylan Pinheiro / PRIO MD&D Team      |
-| Last Updated      | 2026-11-27                           |
-| Total Concerns          | 128                                   |
-| Open Concerns           | 43                                    |
-| Resolved Concerns       | 85                                   |
+| Last Updated      | 2026-12-01                           |
+| Total Concerns          | 130                                   |
+| Open Concerns           | 44                                    |
+| Resolved Concerns       | 86                                   |
 
 ---
 
@@ -178,7 +178,7 @@ that indexes only deleted code is noise.
 
 ### Cluster O: A guard that cannot fail
 **Root cause:** the guards here are declarative — they check code against a stated contract — and the failure that keeps recurring is the *inverse* of a wrong check: a declaration nothing enforces, or a check that cannot fire. Each instance was filed as an unrelated finding. Together they are one review habit, not seven defects.
-**Entries:** C-114 (stubs that can neither fail for a stated reason nor ever flip), C-116 (a bound that permits a year-long escape), C-121 (an assertion that has never executed), C-122 (a launch-axis guard covering one partner of two), C-123 (a declared interface enforced in half), C-108 (two `xfail(strict=True)` deploy gates that have never evaluated their assertions), C-125 (two sound guards removed by an interpreter below the declared floor, the run reporting `passed`) — plus **C-113, RESOLVED 2026-11-12**, the cluster's first discharge — precedent in **C-102** and **C-89, both RESOLVED**.
+**Entries:** C-114 (stubs that can neither fail for a stated reason nor ever flip), C-116 (a bound that permits a year-long escape), C-121 (an assertion that has never executed), C-122 (a launch-axis guard covering one partner of two), C-123 (a declared interface enforced in half), C-108 (two `xfail(strict=True)` deploy gates that have never evaluated their assertions), C-125 (two sound guards removed by an interpreter below the declared floor, the run reporting `passed`) — plus **C-113, RESOLVED 2026-11-12**, the cluster's first discharge, and **C-128, RESOLVED 2026-11-29**, its second — which found a third instance inside its own fix: four assertions written to prove a cluster-O defect closed could not fail, because they tested an INFO log through a WARNING logger — precedent in **C-102** and **C-89, both RESOLVED**.
 **Highest tier:** 2 (C-116)
 **Fix strategy:** not one deletion and not one new guard. Each member is its own small code change — and the cluster exists to stop seven entries reading as seven backlog items when the thing they have in common is a habit at review time: *a guard is not evidence until a mutation proves it can fail.* ADR-014 §2 already states the trap in the obvious alternative — a second declaration to check the first can itself go stale. **C-102** is the resolved precedent and the method: derive the probe from the declaration rather than hardcoding it, so the proof survives the next rotation instead of expiring with it.
 **Resolution scope:** Full per member, and the members are independent — this cluster will not collapse on one change the way **Cluster L** did. What closes together is the habit; what closes one at a time is the code.
@@ -1704,10 +1704,135 @@ which makes it a regression guard rather than a gate. What is **not** settled is
 write scopes: the same edition records `rows.write`, `files.write` and `files.read` as
 console readings only, and names this first delivery as their proof.
 
+**Amended 2026-11-29 — the other end of this entry is owned elsewhere, and it has a home.**
+The gap this entry describes has a twin that no guard on either side can close: nothing here
+can tell a **current** key from a **stale, well-formed, distinct** one. `assert_env_declared`
+checks that a name resolves to something truthy and deliberately never reads the value — that
+is what lets it name the missing variables in an ERROR log when the tuple carries a secret
+slot. The value-level complement, `contract/audience.assert_audience_is_not_the_shelf`, can
+establish only that the audience key differs from the shelf key. A rotated-but-wrong key
+passes both, and the first signal is a 401 after the contract resolution, every manifest
+download and the 888 KB GAUL lookup.
+
+Raised by the **views-models** session on 2026-11-29 after it reproduced the same blind spot
+in its own loader: its validator checked that a name was *exported*, so a function that
+sourced a dotenv file to read one variable silently replaced a freshly rotated
+`APPWRITE_DATASTORE_API_KEY` with the stale value the file still held — exit 0, no warning
+(views-models PR #758, then #760). Nothing in this package can acquire that shape:
+`tests/test_env_declaration.py::test_the_dotenv_borrow_is_dead` enforces the #134 removal by
+AST parse rather than by grep, and it passes. Verified 2026-11-29 — exactly four modules here
+read the environment, all `os.getenv` on one name at a time, and no tracked `.py` or `.sh` in
+this repository is hidden from a search by `.gitignore`.
+
+**Where the design task actually lives**, so the next reader does not re-derive it: the owning
+entry is **views-appwrite C-27** — *rotating a secret value has no propagation mechanism* —
+and it is open. The **Appwrite Seam Contract §9 `O1`** owns the design task and
+**views-appwrite#9** owns the issue. The hazard itself is **§3.1** of views-appwrite
+`docs/ADRs/platform/key_inventory_and_rotation.md` — *"Sourcing a dotenv file to read one name
+silently reinstates every other name in it"* — read at commit **`419b6e9`**, 2026-11-29.
+
+**`8c6685a` is on views-appwrite's `development`** — views-appwrite **PR #217** merged
+2026-11-29 as merge commit `79181cd`. *(This paragraph said the opposite for about five hours,
+while #217 was open; it is corrected rather than rewritten, because the pin surviving a merge is
+the thing worth having recorded.)*
+
+**It merged as a merge commit, not a squash, so the pinned history survives.** Verified here
+rather than relayed: `git merge-base --is-ancestor` returns true on `development` for both
+`8c6685a` and the original `419b6e9`. A squash would have made both unreachable and left this
+entry pointing at nothing, which is the ordinary way a pinned cross-repo citation dies.
+
+**§3.1's heading and rule numbering are unchanged** — section at line 145, rule 2 at line 210 on
+`development`, identical to their positions across all five commits of that branch. Only line
+numbers ever moved, which is why **the stable handles are `§3.1 rule 2` and PR #217**, and why
+this entry forbids citing a line number. The views-appwrite session reports a merge, a rebase or
+a renumbering; it reported this one unprompted. Per this register's
+foreign-ID convention the `C-27` above is **views-appwrite's**, not this file's.
+
+**The rule is in the document body, and the paragraph above was wrong to say otherwise —
+corrected 2026-11-29 the same day, by the views-appwrite session.** §3.1 carries three numbered
+rules for the seam, and **rule 2** is the one that matters here:
+
+> **Assert the value that arrives, never that a name exists.** A presence check is not a
+> verification step. It cannot distinguish a rotated key from a stale one, a key from whitespace,
+> or one identity's key from another's — and all three have now happened.
+
+**Cite it as §3.1 rule 2, never by line number** — it was line 195 at `419b6e9` and line 210 at
+`23cdf21`, and it will move again.
+
+**Why this register first recorded it as a commit subject, because the mechanism is the register's
+own subject.** The search was `git grep -n "assert the value that arrives"` — **case-sensitive**,
+for the wording of the commit *subject* (*"not that a name exists"*), against a document body that
+says *"**never** that a name exists"* and opens the rule with a capital `A`. Two near misses in one
+command, and the result was a confident *no match* on text that was present. The views-appwrite
+session reports its own first search missing the same line for the adjacent reason — lowercase
+`assert` against a capitalised sentence. **That is rule 2 restated as a search: the command
+reported on the name of the thing rather than on the thing, and both sides believed it.** The
+correction here is not that the citation was wrong; it is that a negative grep result was taken as
+evidence.
+
+**A prohibition is attached to rule 2, and this repository must not lose it in a later tidy-up.**
+The document states that verification *must not render the value*, and that **a digest is not an
+escape hatch** — a short secret's digest is brute-forceable, so emitting one emits the secret
+slowly. So rule 2 means comparing in memory against what the loader recorded it set, never
+emitting either side and never writing a digest to a log or an artefact: *the comparison's output
+is a name and a verdict.*
+
+**This repository already satisfies that, and it is guarded. Verified 2026-11-29.**
+`appwrite_env.assert_env_declared` decides membership with `os.getenv(name)` being falsy and never
+reads the value, which is the only reason its ERROR log can name the missing variables when the
+tuple carries a secret slot. `tests/test_env_declaration.py::test_the_environment_refusal_logs_names_and_never_values`
+pins the consequence: it sets a sentinel secret, triggers the refusal, and asserts the sentinel
+reaches no log record and that the name of the *set* secret does not appear at all. **The hazard to
+watch is a well-meant change that applies rule 2 to that function without reading the
+prohibition** — reading values there is permitted by the rule, but emitting them is what the test
+forbids, and the test guards the output rather than the property.
+
+**The counterweight, which the document now carries and which this entry should not recommend the
+rule without.** Applying rule 3 — treat whitespace as absent and `unset` the name — **destroys
+information**: a mistyped key and a key nobody set then arrive downstream as the same absence. The
+platform's only remaining copy of that distinction is the loader's own report, which is why
+views-models registered it as **views-models C-202** with a test requiring its blank and absent
+messages to stay distinguishable. This register endorsed the `unset` on the asymmetry argument —
+the loader has read the value and this package deliberately has not, so the check belongs where the
+information is — and the information loss is the price of that, not an oversight in it.
+
+**The document also now records this repository's structural immunity** (`23cdf21`), written up as a
+guard shape to copy rather than a result to note, for the two reasons this entry gives above: the
+guard forbids the *mechanism* rather than the symptom, and it **parses rather than greps**, which
+matters on this platform because the shell's `grep` skips paths a `.gitignore` matches — so a
+text-search guard can report clean while the thing it forbids sits in a tracked file. Our own
+mis-citation above is that hazard in its milder form.
+
+**The mis-citation above now has a second home, and it closed a gap in views-appwrite's own
+records.** `8c6685a` adds the generalisation to §3.1 — *"a negative result from a search is
+evidence about the search, not about the code"* — verified here at that commit with a positive
+control, which is the practice the lesson prescribes. That session reports it bridged two
+warnings it had been keeping apart as unrelated: the `grep`-skips-`.gitignore` note filed as a
+tooling quirk, and §3.1 filed as a credential hazard. They are one shape — *the tool reported on
+the name of the thing rather than on the thing, and the answer was no* — and both near misses are
+recorded there, theirs and ours, on the stated grounds that one alone reads as carelessness and
+two read as a mechanism. The same reasoning is why this entry keeps its own.
+
+**On the count of instances.** The views-models session reports **four**; that count stays
+**relayed, not checked here**. This register has measured two: its own `assert_env_declared` and
+views-models' loader. The views-appwrite session reports checking two itself in views-models at
+`d05f050d`, and labels the remaining ones *read* in its own document — so no one has claimed four
+as measured, and this entry should not either.
+
+Two things that section settles and this entry should not re-open. It states that the document
+is **not** a rotation mechanism and does not close views-appwrite C-27. And it names
+`tests/test_credential_expiry.py` here as already correct — firing 30 days ahead with an
+acknowledgement escape — and says a second tripwire would be *"building the wrong thing to feel
+busy"*. So the remedy for the expiry half is **C-84**'s date on a calendar, not a validity
+preflight, and that verdict is now agreed across two repositories.
+
 Cross-refs: **vpp_018** (the decision), **C-125** (the other half of this pull request's
-guard lesson), **C-33** (why the two managers are clones), **views-faoapi C-161**
-(the interlock the first enablement is gated on, namespaced per this register's own
-convention).
+guard lesson), **C-128** (the defect in the value-level check, RESOLVED — and the reason this
+entry's limitation was measured rather than assumed), **C-84** (the expiry tripwire this does
+not duplicate), **C-33** (why the two managers are clones), **views-faoapi C-161**
+(the interlock the first enablement is gated on), **views-appwrite C-27** (the rotation
+propagation gap that owns the other end), **#332** (the unproven write scopes), namespaced per
+this register's own convention.
 
 ---
 
@@ -1744,6 +1869,36 @@ nothing in this repository enforces.
 Cross-refs: **vpp_018** (states the dependency), **C-126** (the same first armed run is what
 would surface a container fault), **views-appwrite#201** (the registry's missing project
 containment, namespaced per this register's own convention).
+
+---
+
+### C-129: A gate citation that points at another repository's issue goes stale with no event here — measured four times, and the same two declarations have now done it twice
+
+| Field | Value |
+|-------|-------|
+| ID | C-129 |
+| Tier | 3 — no correctness or data risk. Registered because the decayed sentence is read at exactly the moment it does the most damage: by whoever is deciding whether a delivery may be armed, telling them they are blocked when they are not. |
+| Source | Relay from the `views-appwrite` session, 2026-12-01; verified here against that repository's `main` before being written down |
+| Trigger | When a docstring, CIC or issue in this repository is about to name another repository's issue, ADR or þing verdict as the **reason an interlock is closed** — pin the citation to a commit and name what would have to be read to confirm it still holds, or cite a fact of ours instead. |
+| Owner | This repository. |
+| Location | `views_postprocessing/crafd/product.py` and `views_postprocessing/unfao/product.py` (the `UPLOAD_ENABLED` paragraph in each); `docs/CICs/CRAFDPostProcessorManager.md` §3 |
+
+**The shape.** This repository closes an interlock and records *why* by citing an open question in a sibling repository. That question is then answered there. Nothing happens here — no test reddens, no file changes, no notification arrives — so the sentence keeps asserting a live gate that no longer exists. It is not a pointer that broke; it is a claim that quietly became false, which is the harder half of **C-107**.
+
+**Four measured instances, in the order they were found:**
+
+| Our citation | Answered | Found here | Gap |
+|---|---|---|---|
+| faoapi's C-161 closure notice (`unfao/product.py`) | 2026-07-20 | #294, 2026-08-26 | 37 days |
+| views-crafdapi#53 selection guard (`crafd/product.py`) | 2026-08-12 | 2026-08-26 | 14 days |
+| views-crafdapi#180 (issue #355's premise) | 2026-11-02 | 2026-11-29 | 27 days |
+| **views-appwrite#171** (both declarations, the CIC) | **2026-11-11** | **2026-12-01**, relayed | **20 days** |
+
+**The recurrence is the finding, not the staleness.** The first two were discharged together on 2026-08-26 by a falsification audit whose S5 stub asserted *"neither product names a precondition that has already been satisfied"* (`tests/test_falsification_release_readiness.py:129-133`). The fix was to move both citations onto views-appwrite#171 — *the gate that actually holds*. Nineteen days ago that gate was answered yes too, and the same two files said the same wrong kind of thing again. **The audit found the instances and the remedy re-created the mechanism**, because what was wrong was never which gate was named: it was naming an external gate at all in a sentence nothing here can check.
+
+**What the correction does and does not fix (2026-12-01, PR for #339).** Both declarations and the CIC now state the gate as a fact of ours — *the upload path has never run against a real store* — with views-appwrite#171's answer recorded as history and pinned to `appwrite-seam-v1.9.3` / `2e59ba2`. That removes this instance and makes the next one visible as a pin rather than as prose. It does **not** add a mechanism: nothing here watches a sibling's issue state, and C-107's objection under ADR-014 §3 (a guard that fires on ordinary prose gets deleted) applies to any scan that would. The trigger above is a review step, deliberately, not a test.
+
+Cross-refs: **C-107** (the unscanned docstring corpus — the same rot, in-repo cause), **C-109** (citation decay inside the register), **C-84** (the fallback for the unproven write scopes, expired 2026-11-17), **#339** (this instance), **#18** (unblocked by the answer), **#332** (what actually gates the FAO write), **views-appwrite#171** (namespaced per this register's own convention).
 
 ---
 
@@ -1785,6 +1940,102 @@ Three maintainer-raised intents, assessed and **deliberately deferred** — all 
 ---
 
 ## Resolved Concerns
+
+### C-128: The audience-isolation check reported "distinct credentials" having compared no credentials — RESOLVED
+
+| Field | Value |
+|-------|-------|
+| ID | C-128 |
+| Tier | 2 — structural fragility with a named near-term trigger and a measured instance, in a guard whose entire purpose is to refuse. Not Tier 1: nothing is corrupted and nothing has been delivered through this path, because `product.UPLOAD_ENABLED` is still `False` (C-126). Not Tier 3: the defect is in a released version, and its output is a log line asserting the opposite of what was established. |
+| Source | `/code-review high` on the epic #359 branch, 2026-11-28, then measured directly on seven input pairs. Filed as GitHub issue **#368**. |
+| Trigger | **Fired already and the trigger is rewritten accordingly** (per this register's expired-trigger convention): the defect shipped in **1.5.0**, released 2026-11-25. The trigger that remains is the next guard added to `contract/audience.py` or to any module whose success path logs a claim — check that the claim cannot be reached with its subject uncompared, and prove it with a mutation rather than by reading. |
+| Owner | This repository. Fixed here; no other repository changes. |
+| Location | `views_postprocessing/contract/audience.py` (`assert_audience_is_not_the_shelf`, the credential branch and the INFO success line), `views_postprocessing/crafd/managers/crafd.py` (`_partner_appwrite_config`, where the key was re-read), `tests/test_audience_isolation.py` |
+
+The credential comparison was guarded on its own operands being non-blank strings:
+
+```python
+if (isinstance(audience_credential, str) and isinstance(shelf_credential, str)
+        and audience_credential.strip()
+        and audience_credential.strip() == shelf_credential.strip()):
+```
+
+So a blank, absent or non-string credential **skipped the comparison** and fell through to
+the function's success path, which logs *"audience connection is isolated from the shared
+shelf (distinct projects and distinct credentials, values not logged)"*. It had compared no
+credentials at all.
+
+**Measured 2026-11-28** on the supported interpreter, with the two projects deliberately
+distinct so only the credential half was in question. The first four returned and logged the
+isolation claim; only the fifth refused:
+
+| audience credential | shelf credential | outcome |
+|---|---|---|
+| `None` | `None` | returned, logged "distinct credentials" |
+| `"  "` | `"  "` | returned, logged "distinct credentials" |
+| `""` | `""` | returned, logged "distinct credentials" |
+| `None` | `"shelf-key"` | returned, logged "distinct credentials" |
+| `"same-key"` | `"same-key"` | refused (correct) |
+
+**This is cluster O's polarity, and the same function refuses it correctly twenty lines
+above.** The shelf *project* branch says so in as many words — *"isolation CANNOT BE PROVEN
+and this refuses rather than reporting success. A gate whose input is missing must report a
+refusal or a skip, never a pass (the polarity C-113 was closed to fix)"*. The credential half
+of the same connection did the opposite. **vpp_018 §4** states the delivery refuses when the
+two credentials are equal; it does not contemplate the pair being unprovable, so nothing
+specified that case and nothing reported it.
+
+**Why it was reachable in practice.** `appwrite_env.assert_env_declared` decides membership
+with `not os.getenv(name)`, so it refuses an absent or empty key — but **a single space is
+truthy**. `APPWRITE_CRAFD_PUBLISHER_API_KEY=" "` therefore passed the declaration check and
+reached this function, which was the last place that shape could have been caught. The run
+would have failed as a 401 from inside the delivery, after the contract resolution, every
+manifest download and the 888 KB GAUL lookup — which is precisely the outcome this module's
+docstring says it exists to prevent.
+
+**A second half, same seam: the strip asymmetry.** The function returned only the stripped
+project id, and the manager then re-read the credential with a raw `os.getenv`. The
+docstring argues at length why returning the *checked* project id matters — an unstripped
+value "fails as a 404 after the whole read and transform has run" — and that argument was
+made for one half of the connection and left open for the other. A launcher acquiring the key
+with `$(cat ...)` passed isolation and would have sent a trailing newline in the
+authorization header.
+
+**RESOLVED 2026-11-29 (PR #371).** Both credentials are now refused when absent, blank or
+not a string, with the same "CANNOT BE PROVEN" wording and no value printed (**C-89** — this
+repository is public and its CI logs are world-readable). The function returns a frozen
+`AudienceConnection` carrying both stripped halves, and the manager passes both on rather
+than re-reading either; named fields rather than a two-tuple, because two same-typed strings
+unpacked positionally transpose in silence, which is the mirror image of the hazard that made
+the arguments keyword-only.
+
+**The guard was proven by mutation, not by reading** — eight mutations applied to the real
+files and reverted, all eight caught, including the shipped 1.5.0 shape restored verbatim.
+
+**Cluster O claimed one of its own in the fixing.** Mutation M8 — log the success line
+*before* the credential checks — **survived the entire file**, including the four
+`assert "isolated from the shared shelf" not in caplog.text` assertions written to prove this
+very defect fixed. The success line is logged at **INFO**; the root logger sits at
+**WARNING**; so `caplog.text` was empty and the negative assertion was true of any code
+whatsoever. One of the four was pre-existing, written with C-113's fix. All four now set
+`caplog.at_level(logging.INFO)`, and
+`test_the_success_line_is_captured_when_the_level_is_set` asserts the line **is** seen on the
+happy path, so the negative assertions have an anchor that fails if the line is renamed,
+demoted or removed. M8 is caught by eight tests after the change.
+
+**What this does not establish.** That the real publisher key exists, authenticates, or
+carries its write scopes — none of which a unit test can reach. Those stay with **C-126**
+(the connection cannot be rehearsed without arming a delivery) and **#332** (the write scopes
+are console readings only).
+
+Cross-refs: **C-126** (the limit of what this check can prove, and the launcher coordinate it
+still needs — this entry is a defect *in* the check, not that limit), **C-113** (the polarity,
+and the resolved precedent whose own fix carried one of the four dead assertions), **C-89**
+(no value in any message or log), **C-81** (the fixture clears every `APPWRITE_` name first),
+**C-125** (the interpreter this was measured on), **vpp_018 §4** (the decision that specified
+equality and not unprovability), **#368**, **#327** clause 2.
+
+---
 
 ### C-113: An undeclared `region` skips both coverage gates, and the skip is indistinguishable from the one the code deliberately supports — RESOLVED
 
