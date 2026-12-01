@@ -9,7 +9,7 @@ This file exists because the version number was the only signal a consumer got
 (register C-111). Releases before 1.2.0 are summarised from their tags rather than
 reconstructed in detail.
 
-## Unreleased
+## 1.5.1 — 2026-12-01
 
 **A CRAF'd run with a blank or missing publisher key now stops at the start instead of
 failing in the middle.** Nothing delivers through this path yet, so no run changes
