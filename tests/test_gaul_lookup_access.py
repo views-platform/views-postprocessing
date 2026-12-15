@@ -49,9 +49,10 @@ def test_version_reports_the_declared_build_stamp():
     traces by.
     """
     stamp = gaul_lookup.version()
-    assert "@" in stamp, f"expected `<region>@<short digest>`, got {stamp!r}"
-    region, digest = stamp.split("@", 1)
-    assert region and len(digest) == 8, stamp
+    cells, sep, labels = stamp.partition("+labels@")
+    assert sep, f"expected `<region>@<cell-set digest>+labels@<label digest>`, got {stamp!r}"
+    region, _, digest = cells.partition("@")
+    assert region and len(digest) == 8 and len(labels) == 8, stamp
 
 
 def test_version_raises_rather_than_degrading_when_the_key_is_absent(tmp_path):

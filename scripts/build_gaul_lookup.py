@@ -24,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -114,6 +115,17 @@ AREA_MAJORITY_DATASET = "gaul_admin_area_majority"
 #: Length of the digest carried in a stamp. Declared so producer and consumer agree.
 DIGEST_CHARS = 8
 
+#: The label variables views-datafactory's area-majority generator writes: one parquet
+#: and one ledger entry each (``dataset: gaul_admin_area_majority``, ``version: <var>``).
+LABEL_VARIABLES: tuple[str, ...] = tuple(sorted(SOURCE_RENAME))
+
+#: views-datafactory's digest scheme for a label parquet: sha256 over
+#: ``json.dumps(list(zip(gids, values)), sort_keys=True)``, truncated to 16 hex
+#: characters (``generate_area_majority_gaul._write_area_majority_parquet``,
+#: ``datafactory_provenance.digests_and_ledgers``). Reproduced here so the builder can
+#: prove the files it read are the ones the ledger declares.
+LABEL_DIGEST_CHARS = 16
+
 
 def stamp_dataset(region: str) -> str:
     """DECLARED: which ledger dataset's digest stamps this region's build.
@@ -134,8 +146,17 @@ def stamp_dataset(region: str) -> str:
     return AREA_MAJORITY_DATASET if region == "all" else f"{region}_region"
 
 
-def _lookup_version(region: str, provenance: dict) -> str:
-    """Compose the DECLARED build stamp: ``<region>@<source digest>``.
+def _lookup_version(region: str, provenance: dict, label_digests: dict[str, str]) -> str:
+    """Compose the DECLARED build stamp: ``<region>@<cell-set digest>+labels@<label digest>``.
+
+    **Two halves, because the artifact has two independent inputs (2026-12-15).** The
+    region's ledger digest covers only WHICH cells exist — it is computed over the
+    region's cell-id list. Until this date it was the whole stamp, so views-datafactory
+    v1.24.0's correction of 288 cells' country labels, which kept the same 64,742 cells,
+    would have produced a lookup with new labels and the old stamp: two different
+    artifacts claiming to be one, in the one field C-15 exists to answer. The ``labels``
+    half is a digest of the seven per-variable label digests (``_labels_digest``), each
+    verified against the files actually read (``_label_digests``).
 
     This is the value written as a flat ``lookup_version`` key and read back verbatim
     by ``contract.gaul_lookup.version`` — register **C-60**. Composing it here is the
@@ -162,7 +183,68 @@ def _lookup_version(region: str, provenance: dict) -> str:
             "datafactory checkout whose ledger declares that dataset — this build is "
             "NOT stamped from some other region's entry."
         )
-    return f"{region}@{digest[:DIGEST_CHARS]}"
+    return f"{region}@{digest[:DIGEST_CHARS]}+labels@{_labels_digest(label_digests)}"
+
+
+def _label_file_digest(path: Path) -> str:
+    """views-datafactory's content digest of one label parquet (see ``LABEL_DIGEST_CHARS``)."""
+    table = pq.read_table(path, columns=["gid", "value"])
+    gids = table.column("gid").to_pylist()
+    values = table.column("value").to_pylist()
+    if gids != sorted(gids):
+        raise LookupBuildError(
+            f"{path.name}: gids are not sorted, so its digest cannot be reproduced the "
+            "way views-datafactory computes it (sorted (gid, value) pairs)."
+        )
+    blob = json.dumps(list(zip(gids, values, strict=True)), sort_keys=True).encode()
+    return hashlib.sha256(blob).hexdigest()[:LABEL_DIGEST_CHARS]
+
+
+def _label_digests(datafactory: Path) -> dict[str, str]:
+    """Each label variable's digest — computed from the file read, checked against the ledger.
+
+    The ledger is append-only and the LAST entry per variable is the declared one (the
+    same rule as ``_provenance``). A file whose computed digest differs from that entry
+    is refused: either the files were rewritten without a ledger entry, or the ledger
+    names files that are not these. Either way the stamp would describe something other
+    than what was built.
+    """
+    declared: dict[str, str] = {}
+    ledger = datafactory / "provenance" / "gaul_admin" / "ingestion_ledger.jsonl"
+    if ledger.exists():
+        for line in ledger.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if e.get("dataset") == AREA_MAJORITY_DATASET and e.get("version") in LABEL_VARIABLES:
+                declared[e["version"]] = str(e.get("content_digest", ""))
+    out: dict[str, str] = {}
+    for var in LABEL_VARIABLES:
+        computed = _label_file_digest(datafactory / "data" / "raw" / "gaul_admin" / f"{var}.parquet")
+        if var not in declared:
+            raise LookupBuildError(
+                f"the datafactory ledger declares no {AREA_MAJORITY_DATASET!r} entry for "
+                f"{var!r}, so the labels read cannot be traced to the build that made them."
+            )
+        if declared[var] != computed:
+            raise LookupBuildError(
+                f"{var}.parquet hashes to {computed}, but the ledger's last entry for it "
+                f"declares {declared[var]}. The files on disk are not the ones the ledger "
+                "names (rewritten without a ledger entry, or the ledger is ahead of the "
+                "files). Refusing to stamp a lookup with labels nobody declared."
+            )
+        out[var] = computed
+    return out
+
+
+def _labels_digest(label_digests: dict[str, str]) -> str:
+    """One short digest over the seven per-variable label digests, order-independent."""
+    missing = sorted(set(LABEL_VARIABLES) - set(label_digests))
+    if missing:
+        raise LookupBuildError(f"no label digest for {missing}; the stamp would not cover them.")
+    blob = json.dumps({v: label_digests[v] for v in LABEL_VARIABLES}, sort_keys=True).encode()
+    return hashlib.sha256(blob).hexdigest()[:DIGEST_CHARS]
 
 
 def _provenance(datafactory: Path, *, datasets: tuple[str, ...]) -> dict:
@@ -213,6 +295,9 @@ def build(datafactory: Path, region: str, out: Path) -> pa.Table:
     would have meant keeping knowledge of pandas' metadata format in the one script this
     change exists to remove pandas from.
     """
+    # Label digests before AND after reading: views-datafactory's generator rewrites
+    # these files in place, so a build racing it could read a mix and stamp either side.
+    labels_before = _label_digests(datafactory)
     src = _load_source(datafactory)
 
     # Optionally restrict to a region's cell set.
@@ -331,8 +416,14 @@ def build(datafactory: Path, region: str, out: Path) -> pa.Table:
     prov = _provenance(datafactory, datasets=(AREA_MAJORITY_DATASET, stamp_dataset(region)))
     # The DECLARED stamp: one flat key, composed here, read verbatim by the consumer
     # (C-60). Key order in parquet metadata carries no meaning; this is a dict.
-    meta[b"lookup_version"] = _lookup_version(region, prov).encode()
-    meta[b"source_provenance"] = json.dumps(prov).encode()
+    labels = _label_digests(datafactory)
+    if labels != labels_before:
+        raise LookupBuildError(
+            "the label parquets changed while this build was reading them; rerun once "
+            "views-datafactory's generator has finished."
+        )
+    meta[b"lookup_version"] = _lookup_version(region, prov, labels).encode()
+    meta[b"source_provenance"] = json.dumps({**prov, "label_digests": labels}).encode()
     table = table.replace_schema_metadata(meta)
     pq.write_table(table, out)
 
