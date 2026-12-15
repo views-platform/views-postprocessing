@@ -45,8 +45,10 @@ def version(path: Path | None = None) -> str:
 
     Reads one flat key — ``lookup_version`` — written by the builder, which is the
     only thing holding both the region and the producer's ledger. Format:
-    ``<region>@<short source digest>`` (e.g. ``land_gaul@f74d3b2b``), so a delivery
-    can be traced to the exact lookup build that made it.
+    ``<region>@<cell-set digest>+labels@<label digest>`` (e.g.
+    ``land_gaul@f74d3b2b+labels@ce471d97``), so a delivery can be traced to the exact
+    lookup build that made it. The cell-set half alone could not tell two label sets on
+    the same cells apart; see ``scripts/build_gaul_lookup._lookup_version``.
 
     Raises:
         LookupVersionError: if the artifact declares no version. It does not

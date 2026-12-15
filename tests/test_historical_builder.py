@@ -21,6 +21,12 @@ from test_historical_parity import GOLDEN, REAL_TARGETS, reader_view  # noqa: E4
 
 _FIXDIR = Path(__file__).resolve().parent / "fixtures" / "historical_golden"
 _LOOKUP = Path(__file__).resolve().parents[1] / "views_postprocessing" / "data" / "gaul_lookup.parquet"
+#: The June 2026 lookup restricted to the golden's 200 cells. The golden was recorded by
+#: the legacy chain on those labels; the parity it pins is about the CHAIN, not about
+#: which country a cell carries. views-datafactory v1.24.0 corrected labels in this slice
+#: (e.g. cell 58534 ARG -> CHL), so the shipped lookup no longer matches the golden's
+#: labels by design.
+_GOLDEN_LOOKUP = _FIXDIR / "gaul_lookup_at_golden.parquet"
 
 
 def _slice_frame() -> FeatureFrame:
@@ -38,7 +44,7 @@ def _slice_frame() -> FeatureFrame:
 def test_reader_level_parity_with_the_legacy_golden(tmp_path):
     # The #126 acceptance oracle: same slice, frame-native chain, and faoapi's
     # reader must see the same frame the legacy chain produced (minus junk).
-    table = historical.build_historical_table(_slice_frame(), pq.read_table(_LOOKUP))
+    table = historical.build_historical_table(_slice_frame(), pq.read_table(_GOLDEN_LOOKUP))
     historical.assert_metadata_complete(table)
     name, _ = historical.write_historical_artifact(table, tmp_path / "new.parquet")
     new = reader_view(tmp_path / "new.parquet")

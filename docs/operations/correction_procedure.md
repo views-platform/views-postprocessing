@@ -44,8 +44,12 @@ before you try to join them, because you cannot.
 | `run_id` | *which run* | the manifest, every shard's header, each store document's filename | the historical artifact (its filename is `historical_dataset_<timestamp>.parquet`) |
 | `lookup_version` | *which GAUL build produced its geography* | the historical artifact's store-document `description` (a compact JSON provenance record) | the manifest, the shards, **and the GAUL sidecar** |
 
-`lookup_version` has the form `land_gaul@f74d3b2b` — region, then the digest of the
-views-datafactory ingestion the lookup was built from. **It cannot silently be
+`lookup_version` has the form `land_gaul@f74d3b2b+labels@ce471d97` — region, the
+digest of views-datafactory's cell list for that region, then a digest of the seven
+label tables the lookup was built from. Before 2026-12-15 the stamp carried only the
+first two parts (`land_gaul@f74d3b2b`), which cannot tell the June 2026 labels from the
+corrected labels of views-datafactory v1.24.0: deliveries stamped that way carry the
+June labels. **It cannot silently be
 `"unknown"`**: since register C-60 the reader raises rather than degrading, so a stamp
 you can read is a stamp you can trust.
 

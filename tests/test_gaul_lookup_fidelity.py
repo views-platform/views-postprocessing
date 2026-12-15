@@ -47,6 +47,7 @@ serving four dependencies, and a path built from a `None` checkout before the
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -416,6 +417,12 @@ def _build_with(monkeypatch, source, tmp_path, provenance=None):
         builder, "_provenance",
         lambda _df, **_kw: _SYNTHETIC_PROVENANCE if provenance is None else provenance,
     )
+    # The label half of the stamp reads the label files; stubbed for the same reason.
+    # Its refusals are proven on real files by the label-stamp tests at the end.
+    monkeypatch.setattr(
+        builder, "_label_digests",
+        lambda _df: {v: "0123456789abcdef" for v in builder.LABEL_VARIABLES},
+    )
     return builder.build(Path("/nonexistent"), "all", tmp_path / "lookup.parquet")
 
 
@@ -531,9 +538,11 @@ def test_the_builder_writes_the_declared_version_key(monkeypatch, tmp_path):
     out = tmp_path / "lookup.parquet"
     _build_with(monkeypatch, _synthetic_source(), tmp_path)
     meta = {k.decode(): v.decode() for k, v in (pq.read_metadata(out).metadata or {}).items()}
-    assert meta["lookup_version"] == "all@01234567", (
-        "the builder must write a flat, declared lookup_version — <region>@<digest[:8]>"
+    assert re.fullmatch(r"all@01234567\+labels@[0-9a-f]{8}", meta["lookup_version"]), (
+        "the builder must write a flat, declared lookup_version — "
+        "<region>@<digest[:8]>+labels@<label digest[:8]>"
     )
+    assert "label_digests" in json.loads(meta["source_provenance"])
 
 
 def test_the_committed_artifact_declares_its_version():
@@ -541,9 +550,10 @@ def test_the_committed_artifact_declares_its_version():
     from views_postprocessing.contract import gaul_lookup
 
     stamp = gaul_lookup.version()
-    assert stamp.startswith("land_gaul@"), stamp
-    assert "@" in stamp and len(stamp.split("@")[1]) == 8, (
-        f"expected <region>@<8-char digest>, got {stamp!r}"
+    assert re.fullmatch(r"land_gaul@[0-9a-f]{8}\+labels@[0-9a-f]{8}", stamp), (
+        f"expected land_gaul@<8-char cell-set digest>+labels@<8-char label digest>, got "
+        f"{stamp!r}. A stamp without the labels half cannot tell two label sets on the "
+        "same cells apart (views-datafactory v1.24.0 changed 288 labels, no cells)."
     )
 
 
@@ -565,9 +575,10 @@ def test_the_stamp_source_is_declared_per_region_never_borrowed():
     # A region whose declared entry is absent is REFUSED, not silently substituted —
     # even though another dataset's digest is sitting right there in the blob.
     blob = {"land_gaul_region": {"content_digest": "f74d3b2bdeadbeef"}}
-    assert builder._lookup_version("land_gaul", blob) == "land_gaul@f74d3b2b"
+    labels = {v: "0123456789abcdef" for v in builder.LABEL_VARIABLES}
+    assert builder._lookup_version("land_gaul", blob, labels).startswith("land_gaul@f74d3b2b+labels@")
     with pytest.raises(builder.LookupBuildError, match="africa_me_legacy_region"):
-        builder._lookup_version("africa_me_legacy", blob)
+        builder._lookup_version("africa_me_legacy", blob, labels)
 
 
 def test_a_short_digest_is_refused_rather_than_truncated_silently():
@@ -579,7 +590,11 @@ def test_a_short_digest_is_refused_rather_than_truncated_silently():
     import scripts.build_gaul_lookup as builder
 
     with pytest.raises(builder.LookupBuildError, match="at least 8 characters"):
-        builder._lookup_version("land_gaul", {"land_gaul_region": {"content_digest": "abcd"}})
+        builder._lookup_version(
+            "land_gaul",
+            {"land_gaul_region": {"content_digest": "abcd"}},
+            {v: "0123456789abcdef" for v in builder.LABEL_VARIABLES},
+        )
 
 
 def test_the_builder_and_the_tests_resolve_the_same_datafactory(monkeypatch):
@@ -620,3 +635,94 @@ def test_the_builder_and_the_tests_resolve_the_same_datafactory(monkeypatch):
         "the builder and the tests resolve different views-datafactory checkouts; a "
         "rebuilt artifact would be verified against a producer it was not built from"
     )
+
+
+# --- the stamp names the LABELS, not only the cells (2026-12-15) ---------------------
+#
+# views-datafactory v1.24.0 corrected 288 cells' country labels on the same 64,742 cells.
+# The stamp's first half is the region ledger digest, computed over the cell-id list, so
+# it could not change. These tests pin the second half: it must move when a label moves,
+# and the builder must refuse files the ledger does not declare.
+
+
+def _write_label_dir(root, values_by_var, *, ledger_overrides=None):
+    """A minimal datafactory layout: seven label parquets plus their ledger entries.
+
+    The digest is re-derived here from views-datafactory's stated scheme rather than
+    imported from the builder, so a builder that drifted from the scheme fails.
+    """
+    import hashlib
+
+    import scripts.build_gaul_lookup as builder
+
+    gaul = root / "data" / "raw" / "gaul_admin"
+    gaul.mkdir(parents=True, exist_ok=True)
+    ledger = root / "provenance" / "gaul_admin" / "ingestion_ledger.jsonl"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for var in builder.LABEL_VARIABLES:
+        gids, values = values_by_var[var]
+        dtype = pa.string() if var.endswith("_name") or var == "iso3_code" else pa.int32()
+        pq.write_table(
+            pa.table({"gid": pa.array(gids, pa.int32()), "value": pa.array(values, dtype)}),
+            gaul / f"{var}.parquet",
+        )
+        digest = hashlib.sha256(
+            json.dumps(list(zip(gids, values)), sort_keys=True).encode()
+        ).hexdigest()[:16]
+        digest = (ledger_overrides or {}).get(var, digest)
+        if digest is not None:
+            lines.append(json.dumps({
+                "dataset": "gaul_admin_area_majority", "version": var, "content_digest": digest,
+            }))
+    ledger.write_text("\n".join(lines) + "\n")
+
+
+def _labels(**changes):
+    gids = [1, 2, 3]
+    base = {
+        "gaul0_code": [10, 10, 20], "gaul1_code": [100, 100, 200], "gaul2_code": [1000, 1001, 2000],
+        "gaul0_name": ["A", "A", "B"], "gaul1_name": ["a1", "a1", "b1"],
+        "gaul2_name": ["a11", "a12", "b11"], "iso3_code": ["AAA", "AAA", "BBB"],
+    }
+    base.update(changes)
+    return {var: (gids, vals) for var, vals in base.items()}
+
+
+def test_the_stamp_changes_when_a_label_changes_on_the_same_cells(tmp_path):
+    import scripts.build_gaul_lookup as builder
+
+    blob = {"land_gaul_region": {"content_digest": "f74d3b2bdeadbeef"}}  # same cells
+    _write_label_dir(tmp_path / "old", _labels())
+    _write_label_dir(
+        tmp_path / "new", _labels(gaul0_code=[10, 20, 20], iso3_code=["AAA", "BBB", "BBB"])
+    )
+    old = builder._lookup_version("land_gaul", blob, builder._label_digests(tmp_path / "old"))
+    new = builder._lookup_version("land_gaul", blob, builder._label_digests(tmp_path / "new"))
+    assert old.split("+")[0] == new.split("+")[0] == "land_gaul@f74d3b2b"
+    assert old != new, "one cell changed country and the stamp did not move"
+
+
+def test_label_files_the_ledger_does_not_declare_are_refused(tmp_path):
+    import scripts.build_gaul_lookup as builder
+
+    _write_label_dir(tmp_path, _labels(), ledger_overrides={"gaul0_code": "4d1450efc7097433"})
+    with pytest.raises(builder.LookupBuildError, match="gaul0_code.parquet hashes to"):
+        builder._label_digests(tmp_path)
+
+
+def test_a_label_variable_with_no_ledger_entry_is_refused(tmp_path):
+    import scripts.build_gaul_lookup as builder
+
+    _write_label_dir(tmp_path, _labels(), ledger_overrides={"gaul2_name": None})
+    with pytest.raises(builder.LookupBuildError, match="'gaul2_name'"):
+        builder._label_digests(tmp_path)
+
+
+@_needs_gaul_parquets
+def test_the_label_digest_scheme_reproduces_the_producers_ledger():
+    """Positive control on real data: every label file hashes to its last ledger entry."""
+    import scripts.build_gaul_lookup as builder
+
+    digests = builder._label_digests(_DATAFACTORY)
+    assert set(digests) == set(builder.LABEL_VARIABLES)
