@@ -15,6 +15,7 @@ import ast
 import importlib
 import inspect
 import logging
+import re
 from pathlib import Path
 
 import pyarrow as pa
@@ -22,6 +23,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from views_postprocessing.contract import gaul_lookup
+
+#: The stamp a delivery traces by. The cell-set half is always there; `+labels@` names
+#: the label files a build read (from #383), `+exceptions@` the declared exception
+#: cells applied on top (#385).
+STAMP_SHAPE = re.compile(r"[a-z_]+@[0-9a-f]{8}(\+labels@[0-9a-f]{8})?(\+exceptions@[0-9a-f]{8})?")
 
 
 def test_the_lookup_path_is_a_public_declared_name():
@@ -49,9 +55,10 @@ def test_version_reports_the_declared_build_stamp():
     traces by.
     """
     stamp = gaul_lookup.version()
-    assert "@" in stamp, f"expected `<region>@<short digest>`, got {stamp!r}"
-    region, digest = stamp.split("@", 1)
-    assert region and len(digest) == 8, stamp
+    assert STAMP_SHAPE.fullmatch(stamp), (
+        "expected `<region>@<cell-set digest>[+labels@<digest>][+exceptions@<digest>]`, "
+        f"got {stamp!r}"
+    )
 
 
 def test_version_raises_rather_than_degrading_when_the_key_is_absent(tmp_path):
