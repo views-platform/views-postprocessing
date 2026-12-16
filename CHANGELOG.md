@@ -9,6 +9,25 @@ This file exists because the version number was the only signal a consumer got
 (register C-111). Releases before 1.2.0 are summarised from their tags rather than
 reconstructed in detail.
 
+## 1.5.2 — 2026-12-16
+
+**Four border cells change country in every delivery, history and forecast.** Cell
+174669 (southern Gaza) moves from Israel to Palestine (Gaza Strip). Cells 175108
+(El Paso / Ciudad Juárez), 176526 and 176527 (San Diego / Tijuana) move from the
+United States to Mexico (Chihuahua; Baja California). Each is labelled by where
+nearly all its recorded deaths happen, not by GAUL's area rule. All seven labels
+come from one real cell of the new unit, so each also takes that cell's district
+(for example, 176527 is labelled Tijuana). Every other cell keeps the labels of
+1.5.1. The list is frozen in `views_postprocessing/data/gaul_lookup_exceptions.csv`
+and disclosed in `docs/fao_exception_cells.md` (#385).
+
+Country totals built by adding up cells by label move with them. Over 1990-01 to
+2026-10: Israel −37,667 and Palestine +37,667; United States −41,631 and Mexico
++41,631. No cell's own values change.
+
+**The lookup stamp gains a part:** `land_gaul@f74d3b2b+exceptions@b40e8468`. A
+consumer that parses the stamp as `<region>@<8 characters>` must accept the suffix.
+
 ## 1.5.1 — 2026-12-01
 
 **A CRAF'd run with a blank or missing publisher key now stops at the start instead of
