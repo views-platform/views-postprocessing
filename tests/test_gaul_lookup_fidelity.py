@@ -47,6 +47,7 @@ serving four dependencies, and a path built from a `None` checkout before the
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -305,13 +306,53 @@ def test_lookup_version_stamp_resolves(lookup):
 # ── skipif: the full comparison against the producer ─────────────────────────
 
 
+def _as_built(lookup: pa.Table) -> pa.Table:
+    """The lookup with its declared exception cells (#385) put back as built.
+
+    The exceptions are a deliberate departure from the producer's labels, recorded in
+    the artifact's own metadata (``exceptions_applied``: every change, before and
+    after). Comparing against the producer means comparing the build, not the
+    decision on top of it.
+    """
+    meta = lookup.schema.metadata or {}
+    applied = json.loads(meta.get(b"exceptions_applied", b"[]"))
+    if not applied:
+        return lookup
+    position = {int(g): i for i, g in enumerate(lookup.column("priogrid_gid").to_pylist())}
+    out = lookup
+    for col in applied[0]["before"]:
+        values = out.column(col).to_pylist()
+        for change in applied:
+            values[position[change["priogrid_gid"]]] = change["before"][col]
+        field = out.schema.field(col)
+        out = out.set_column(out.schema.get_field_index(col), field, pa.array(values, field.type))
+    return out
+
+
 @_needs_gaul_parquets
 def test_lookup_values_match_the_producer_parquets(lookup, gids):
     """C-43, the core forward-check: every value against views-datafactory.
 
     This is what the deleted #23 diff was for, run forwards against the producer
-    instead of backwards against the retired mapper. All 7 GAUL columns, all cells.
+    instead of backwards against the retired mapper. All 7 GAUL columns, all cells,
+    with the declared exception cells (#385) put back as built.
+
+    **Only a lookup that names its label files can be compared with them.** A stamp
+    without ``+labels@`` predates that declaration (#383): its labels are the June
+    2026 build, which Simon chose to keep for the FAO delivery of December 2026
+    (#385), while the producer's files on disk have since been corrected (its
+    v1.24.0). Comparing those would report the decision as a defect. The skip is
+    keyed on what the artifact declares, not on what the comparison finds.
     """
+    from views_postprocessing.contract import gaul_lookup
+
+    if "+labels@" not in gaul_lookup.version(_LOOKUP):
+        pytest.skip(
+            "the committed lookup declares no label files (no `+labels@` in its stamp); "
+            "it carries the June 2026 labels by decision (#385), so the producer's "
+            "current files are not what it was built from."
+        )
+    lookup = _as_built(lookup)
     mismatches = {}
     for src, dst in SOURCE_RENAME.items():
         table = pq.read_table(_GAUL_ADMIN / f"{src}.parquet")
@@ -541,10 +582,9 @@ def test_the_committed_artifact_declares_its_version():
     from views_postprocessing.contract import gaul_lookup
 
     stamp = gaul_lookup.version()
-    assert stamp.startswith("land_gaul@"), stamp
-    assert "@" in stamp and len(stamp.split("@")[1]) == 8, (
-        f"expected <region>@<8-char digest>, got {stamp!r}"
-    )
+    assert re.fullmatch(
+        r"land_gaul@[0-9a-f]{8}(\+labels@[0-9a-f]{8})?(\+exceptions@[0-9a-f]{8})?", stamp
+    ), f"expected land_gaul@<8-char digest>[+labels@…][+exceptions@…], got {stamp!r}"
 
 
 def test_the_stamp_source_is_declared_per_region_never_borrowed():
