@@ -152,7 +152,7 @@ def _csv(*lines: str) -> bytes:
     return "\n".join([_HEADER, *lines]).encode()
 
 
-_OK = "2,AAA,11,3,B / b1,reason,1 of 1,window,2026-12-16,#385"
+_OK = "2,AAA,11,3,B / b1,reason,2026-12-16,#385"
 
 
 def test_a_clean_list_changes_exactly_its_cells(tmp_path):
@@ -172,25 +172,25 @@ def test_exceptions_are_never_applied_twice(tmp_path):
 def test_a_changed_base_label_stops_the_build(tmp_path):
     """An upstream relabel must force a decision, not pass silently."""
     with pytest.raises(apply_mod.ExceptionsError, match="base changed under the list"):
-        apply_mod.apply(_base(tmp_path), _csv("2,ZZZ,11,3,B / b1,reason,1 of 1,window,2026-12-16,#385"))
+        apply_mod.apply(_base(tmp_path), _csv("2,ZZZ,11,3,B / b1,reason,2026-12-16,#385"))
 
 
 def test_a_missing_source_cell_is_refused(tmp_path):
     with pytest.raises(apply_mod.ExceptionsError, match="not in the base"):
-        apply_mod.apply(_base(tmp_path), _csv("2,AAA,11,99,B / b1,reason,1 of 1,window,2026-12-16,#385"))
+        apply_mod.apply(_base(tmp_path), _csv("2,AAA,11,99,B / b1,reason,2026-12-16,#385"))
 
 
 def test_a_source_cell_that_is_itself_an_exception_is_refused(tmp_path):
     with pytest.raises(apply_mod.ExceptionsError, match="itself an exception"):
         apply_mod.apply(_base(tmp_path), _csv(
-            "2,AAA,11,3,B / b1,reason,1 of 1,window,2026-12-16,#385",
-            "3,BBB,21,1,A / a1,reason,1 of 1,window,2026-12-16,#385",
+            "2,AAA,11,3,B / b1,reason,2026-12-16,#385",
+            "3,BBB,21,1,A / a1,reason,2026-12-16,#385",
         ))
 
 
 def test_an_empty_field_is_refused(tmp_path):
     with pytest.raises(apply_mod.ExceptionsError, match="empty"):
-        apply_mod.apply(_base(tmp_path), _csv("2,AAA,11,3,B / b1,,1 of 1,window,2026-12-16,#385"))
+        apply_mod.apply(_base(tmp_path), _csv("2,AAA,11,3,B / b1,,2026-12-16,#385"))
 
 
 def test_a_cell_listed_twice_is_refused(tmp_path):

@@ -3,6 +3,7 @@
 **Status:** disclosure note for the FAO delivery of December 2026 (#385). Draft until Simon approves the list and the delivery.
 **Declared in:** `views_postprocessing/data/gaul_lookup_exceptions.csv` (frozen; changed only by a decision recorded on an issue).
 **Applied by:** `scripts/apply_lookup_exceptions.py`. The lookup's stamp ends in `+exceptions@<digest of that file>`.
+**Shares below are evidence, not part of the decision:** they live here only, so a better measurement updates this document without changing the lookup.
 
 ## What FAO should know
 

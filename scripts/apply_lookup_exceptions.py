@@ -4,7 +4,10 @@ A few border cells are labelled by where their recorded deaths happen, not by th
 GAUL area rule the rest of the lookup follows. The list is DECLARED in
 ``views_postprocessing/data/gaul_lookup_exceptions.csv`` and frozen: it changes only
 by a decision recorded on an issue, never by recomputing shares at build time
-(geography must not move whenever history does).
+(geography must not move whenever history does). The file holds the decision only.
+The measured shares of deaths that justify it are evidence, and live in
+``docs/fao_exception_cells.md``: a better measurement updates the document without
+changing the lookup's identity.
 
 For each listed cell, all seven label fields (three GAUL codes, three GAUL names,
 ISO3) are copied from ``source_cell``, a real cell of the target unit, so the lookup
@@ -49,8 +52,7 @@ STAMP_SEPARATOR = "+exceptions@"
 DIGEST_CHARS = 8
 REQUIRED_FIELDS = (
     "priogrid_gid", "as_built_country_iso_a3", "as_built_admin1_gaul1_code",
-    "source_cell", "target", "reason", "share_of_deaths", "share_measured_on",
-    "decided_on", "issue",
+    "source_cell", "target", "reason", "decided_on", "issue",
 )
 
 
