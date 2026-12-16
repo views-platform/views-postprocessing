@@ -46,7 +46,10 @@ def version(path: Path | None = None) -> str:
     Reads one flat key — ``lookup_version`` — written by the builder, which is the
     only thing holding both the region and the producer's ledger. Format:
     ``<region>@<short source digest>`` (e.g. ``land_gaul@f74d3b2b``), so a delivery
-    can be traced to the exact lookup build that made it.
+    can be traced to the exact lookup build that made it. A lookup with declared
+    exception cells (#385) carries ``+exceptions@<digest of the exceptions file>``
+    after it (e.g. ``land_gaul@f74d3b2b+exceptions@d0bec075``), written by
+    ``scripts/apply_lookup_exceptions.py``.
 
     Raises:
         LookupVersionError: if the artifact declares no version. It does not
