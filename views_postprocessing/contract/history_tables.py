@@ -375,22 +375,3 @@ def upload(store, staged: StagedHistory, *, name: str, targets: list, descriptio
     objects.append({"name": staged.historical, "file_id": file_id,
                     "doc_type": "model", "category": "historical"})
     return file_id, objects
-
-
-def refuse_unless_store_accepts(file_metadata) -> None:
-    """Raise unless the store's metadata class (pipeline-core's ``FileMetadata``, injected)
-    accepts both tables' categories.
-
-    pipeline-core 3.6.0 refuses every category but ``forecast`` and ``historical``, and only
-    at the upload itself, after the forecast is stored. Asked before the first upload, the
-    refusal stops the delivery whole. Remove when the pinned pipeline-core accepts them.
-    """
-    for category in CATEGORIES.values():
-        try:
-            file_metadata(loa="probe", name="probe", type="model", targets=[],
-                          description=None, category=category)
-        except ValueError as exc:
-            raise HistoryTablesError(
-                f"the installed views-pipeline-core refuses uploads in category {category!r} "
-                f"({exc}); the death tables cannot be delivered with it. Nothing was uploaded."
-            ) from exc

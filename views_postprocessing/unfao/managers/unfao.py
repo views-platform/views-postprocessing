@@ -6,7 +6,6 @@ import logging
 
 from views_pipeline_core.modules.appwrite.file import AppwriteConfig
 from views_pipeline_core.modules.datastore import DatastoreModule
-from views_pipeline_core.modules.datastore.datastore import FileMetadata
 from views_pipeline_core.managers.model import ForecastingModelManager
 
 from views_pipeline_core.managers.ensemble import EnsemblePathManager
@@ -364,8 +363,6 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
                 "contract _save: no historical frame — the un_fao descriptor must "
                 "declare data_format: feature_frame (#126)."
             )
-        if upload_enabled:  # before the first upload, not after the forecast is stored
-            history_tables.refuse_unless_store_accepts(FileMetadata)
         store = _ContractStorePort(_build_partner_store(self._model_path)) if upload_enabled else None
         # The history and its two death tables are built and checked before anything is
         # uploaded (#384), into the run's own staging folder (the sink names it by run id).

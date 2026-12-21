@@ -271,7 +271,6 @@ def test_the_manager_builds_all_three_files_before_the_first_upload():
     save = _save_source()
     first_upload = min(_line_of_call(save, "deliver_run"))
     assert max(_line_of_call(save, "_build_historical_artifact")) < first_upload
-    assert max(_line_of_call(save, "refuse_unless_store_accepts")) < first_upload
 
 
 # --- staging and uploading ------------------------------------------------------------------
@@ -338,16 +337,14 @@ def test_upload_sends_the_tables_before_the_per_cell_file(tmp_path):
     assert [o["file_id"] for o in objects] == ["id-1", "id-2", "id-3"]
 
 
-def test_a_store_that_refuses_the_categories_stops_the_delivery():
-    class Refusing:
-        def __init__(self, *, category, **_):
-            if category not in ("forecast", "historical"):
-                raise ValueError(f"category must be either 'forecast' or 'historical'. Got: {category}")
-
-    class Accepting:
-        def __init__(self, **_):
-            pass
-
-    ht.refuse_unless_store_accepts(Accepting)
-    with pytest.raises(ht.HistoryTablesError, match="historical_country"):
-        ht.refuse_unless_store_accepts(Refusing)
+def test_the_installed_store_accepts_both_categories():
+    """pipeline-core's metadata class holds a closed list of categories, and below 3.7.0
+    refuses these two at the upload, after the forecast is stored. The floor in
+    pyproject.toml rules that out; this fails if a lock ever resolves below it."""
+    datastore = pytest.importorskip("views_pipeline_core.modules.datastore.datastore")
+    for category in ht.CATEGORIES.values():
+        datastore.FileMetadata(loa="country", name="un_fao", type="model", targets=[],
+                               description=None, category=category)
+    with pytest.raises(ValueError):
+        datastore.FileMetadata(loa="country", name="un_fao", type="model", targets=[],
+                               description=None, category="not_a_category")
