@@ -6,6 +6,7 @@ import logging
 
 from views_pipeline_core.modules.appwrite.file import AppwriteConfig
 from views_pipeline_core.modules.datastore import DatastoreModule
+from views_pipeline_core.modules.datastore.datastore import FileMetadata
 from views_pipeline_core.managers.model import ForecastingModelManager
 
 from views_pipeline_core.managers.ensemble import EnsemblePathManager
@@ -13,6 +14,7 @@ from datetime import datetime
 import os
 from views_pipeline_core.modules.dataloaders.datafactory_contract import declared_data_format
 from views_postprocessing.contract import frame_extraction, gaul_lookup, historical, launch_config, source_metadata
+from views_postprocessing.contract import history_tables, reference_set
 from views_postprocessing.unfao import appwrite_env, product
 from views_postprocessing.unfao.store_port import _ContractStorePort
 from views_postprocessing.contract.wire import sink as wire_sink
@@ -166,6 +168,7 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         # int | None, set by _read_historical_frame. UNREAD until then, so that
         # "never read" cannot be mistaken for "read and unavailable" (#297).
         self._observed_through = provenance.UNREAD
+        self._store_facts = None  # reference_set.BuildFacts of the frame's store (#384)
 
     def _read_historical_frame(self):
         """#126: historical actuals as a views_frames.FeatureFrame — the first
@@ -223,7 +226,12 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         launch_config.assert_queryset_was_importable(queryset)
         launch_config.assert_frame_native_historical(declared_data_format(queryset))
         self._initialize_data_loader()
+        # The store's build before and after the frame: the death tables must be of the
+        # build the frame came from, and the data factory may publish in between (#384).
+        before = reference_set.store_build_facts(self.configs.get("zarr_url"))
         self._read_historical_frame()
+        self._store_facts = history_tables.same_build(
+            before, reference_set.store_build_facts(self.configs.get("zarr_url")))
 
     def _read_forecast_data_contract(self):
         """ADR-013 contract inbound (epic #105; streaming since the run-0 OOM fix):
@@ -351,63 +359,53 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         # file itself.
         lookup = gaul_lookup.load()
         upload_enabled = bool(self.configs.get("wire_upload_enabled", product.UPLOAD_ENABLED))
-        store = _ContractStorePort(_build_partner_store(self._model_path)) if upload_enabled else None
-        # The wire is partner-neutral (#153): the manager supplies FAO's product
-        # facts explicitly rather than the mechanism reaching for them.
-        summary = wire_sink.deliver_run(
-            self._forecast_resolution,
-            lookup=lookup,
-            staging_dir=Path(self._model_path.data_generated) / "wire_contract",
-            consumer_name=product.CONSUMER_DOCUMENT_NAME,
-            s_min=product.S_MIN,
-            store=store,
-            upload_enabled=upload_enabled,
-        )
-        # Historical leg (#126): the FAO product ships actuals alongside the wire —
-        # frame-built, same artifact shape faoapi already ingests, same interlock.
         if self._historical_frame is None:
             raise ValueError(
                 "contract _save: no historical frame — the un_fao descriptor must "
                 "declare data_format: feature_frame (#126)."
             )
-        hist_path, hist_description, _ = self._build_historical_artifact(
-            Path(summary["staging_dir"]), lookup
+        if upload_enabled:  # before the first upload, not after the forecast is stored
+            history_tables.refuse_unless_store_accepts(FileMetadata)
+        store = _ContractStorePort(_build_partner_store(self._model_path)) if upload_enabled else None
+        # The history and its two death tables are built and checked before anything is
+        # uploaded (#384), into the run's own staging folder (the sink names it by run id).
+        wire_dir = Path(self._model_path.data_generated) / "wire_contract"
+        run_dir = wire_dir / next(iter(self._forecast_resolution.values())).run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        staged, hist_description = self._build_historical_artifact(run_dir, lookup)
+        # The wire is partner-neutral (#153): the manager supplies FAO's product
+        # facts explicitly rather than the mechanism reaching for them.
+        summary = wire_sink.deliver_run(
+            self._forecast_resolution,
+            lookup=lookup,
+            staging_dir=wire_dir,
+            consumer_name=product.CONSUMER_DOCUMENT_NAME,
+            s_min=product.S_MIN,
+            store=store,
+            upload_enabled=upload_enabled,
         )
         if upload_enabled:
-            hist_file_id = store.upload(
-                hist_path,
-                filename=hist_path.name,
-                # The DECLARED consumer name, not `self._model_path.model_name`
-                # (register C-77). Both resolve to the same string today, because
-                # `model_name` is the views-models directory name and that directory
-                # happens to match — but only one of them is a declaration. The other
-                # is a filesystem coincidence in a different repository, and a
-                # directory rename there would strand this artifact silently: the
-                # consumer filters on the declared name, finds nothing, and reports
-                # an empty endpoint rather than an error (ADR-013 §4.1a).
+            hist_file_id, history_objects = history_tables.upload(
+                store, staged,
+                # The DECLARED consumer name, not `self._model_path.model_name` (register
+                # C-77): the views-models directory name only happens to match it today.
                 name=product.CONSUMER_DOCUMENT_NAME,
-                doc_type="model",
-                category="historical",
-                loa="pgm",
                 targets=list(self.configs.get("targets", [])),
                 description=hist_description,
             )
-            logger.info("uploaded %s (historical, run %s)", hist_path.name, summary["run_id"])
+            logger.info("uploaded %s and its two tables (run %s)", staged.historical, summary["run_id"])
             # C-94: nothing above observes the OUTCOME of an upload. Every call
             # reported success in run-0 too, and the historical leg still stranded.
             _assert_delivery_is_findable(
                 self._model_path,
                 product.CONSUMER_DOCUMENT_NAME,
                 {"forecast": summary["manifest_file_id"], "historical": hist_file_id},
-                [*summary["uploaded_objects"], {"name": hist_path.name,
-                 "file_id": hist_file_id, "doc_type": "model", "category": "historical"}],
+                [*summary["uploaded_objects"], *history_objects],
             )
         else:
-            logger.info(
-                "Interlock holding: historical artifact staged at %s (no store calls).",
-                hist_path,
-            )
-        summary["historical"] = hist_path.name
+            logger.info("Interlock holding: history and its two tables staged in %s.", run_dir)
+        summary["historical"] = staged.historical
+        summary["historical_tables"] = {k: v["filename"] for k, v in staged.tables.items()}
         return summary
 
     def _save(self) -> dict:
@@ -436,14 +434,16 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         return provenance.compact_description(prov)
 
     def _build_historical_artifact(self, directory, lookup) -> tuple:
-        """Frame-built historical artifact staged into ``directory``; returns
-        (path, description, timestamp). Null-gate enforced here (fail loud).
+        """The per-cell history and its two death tables staged into ``directory``
+        (``history_tables.stage``); returns (staged, description). Null-gate enforced here.
 
         ``lookup`` is the already-read GAUL table (injected, not fetched — #152).
         """
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         table = historical.build_historical_table(self._historical_frame, lookup)
         historical.assert_metadata_complete(table)
-        path = Path(directory) / f"historical_dataset_{timestamp}.parquet"
-        historical.write_historical_artifact(table, path)
-        return path, self._historical_frame_description(table, timestamp), timestamp
+        staged = history_tables.stage(
+            directory, table, facts=self._store_facts, stamp=gaul_lookup.version(),
+            files=reference_set.fetch(self.configs.get("zarr_url")), timestamp=timestamp,
+        )
+        return staged, self._historical_frame_description(table, timestamp)
