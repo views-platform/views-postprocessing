@@ -273,6 +273,30 @@ def test_the_manager_builds_all_three_files_before_the_first_upload():
     assert max(_line_of_call(save, "_build_historical_artifact")) < first_upload
 
 
+def _store_arguments(source):
+    """The argument of every reference_set call that names a store, as source text."""
+    return [ast.unparse(c.args[0]) for c in ast.walk(ast.parse(source))
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+            and c.func.attr in {"store_build_facts", "fetch"}
+            and ast.unparse(c.func.value) == "reference_set"]
+
+
+def test_the_store_scan_sees_a_config_lookup():
+    """Positive control: the scan below would see the defect it guards against."""
+    assert _store_arguments('reference_set.fetch(self.configs.get("zarr_url"))') == [
+        "self.configs.get('zarr_url')"]
+
+
+def test_the_manager_names_the_store_its_queryset_declares():
+    """The frame is fetched from the queryset's ``zarr_url``; ``self.configs`` never
+    carries one, so reading it there refused every real delivery (#384, found staging)."""
+    source = (Path(__file__).resolve().parent.parent / "views_postprocessing" / "unfao"
+              / "managers" / "unfao.py").read_text()
+    arguments = _store_arguments(source)
+    assert len(arguments) == 3 and set(arguments) == {"self._zarr_url"}
+    assert 'self._zarr_url = queryset.get("zarr_url")' in source
+
+
 # --- staging and uploading ------------------------------------------------------------------
 
 def _per_cell(months=DELIVERED):

@@ -168,6 +168,7 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         # "never read" cannot be mistaken for "read and unavailable" (#297).
         self._observed_through = provenance.UNREAD
         self._store_facts = None  # reference_set.BuildFacts of the frame's store (#384)
+        self._zarr_url = None  # the store the queryset declares; frame and tables come from it
 
     def _read_historical_frame(self):
         """#126: historical actuals as a views_frames.FeatureFrame — the first
@@ -227,10 +228,12 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         self._initialize_data_loader()
         # The store's build before and after the frame: the death tables must be of the
         # build the frame came from, and the data factory may publish in between (#384).
-        before = reference_set.store_build_facts(self.configs.get("zarr_url"))
+        # The queryset declares the store; `self.configs` never carries it (#384).
+        self._zarr_url = queryset.get("zarr_url")
+        before = reference_set.store_build_facts(self._zarr_url)
         self._read_historical_frame()
         self._store_facts = history_tables.same_build(
-            before, reference_set.store_build_facts(self.configs.get("zarr_url")))
+            before, reference_set.store_build_facts(self._zarr_url))
 
     def _read_forecast_data_contract(self):
         """ADR-013 contract inbound (epic #105; streaming since the run-0 OOM fix):
@@ -441,6 +444,6 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         historical.assert_metadata_complete(table)
         staged = history_tables.stage(
             directory, table, facts=self._store_facts, stamp=gaul_lookup.version(),
-            files=reference_set.fetch(self.configs.get("zarr_url")), timestamp=timestamp,
+            files=reference_set.fetch(self._zarr_url), timestamp=timestamp,
         )
         return staged, self._historical_frame_description(table, timestamp)
