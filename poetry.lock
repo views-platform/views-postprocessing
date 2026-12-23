@@ -3526,14 +3526,14 @@ docs = ["jupyterlab (>=4,<5)", "matplotlib (>=3.8,<4)", "nbmake (>=1.5,<2)", "py
 
 [[package]]
 name = "views-pipeline-core"
-version = "3.6.0"
+version = "3.7.0"
 description = "Core orchestration, data and model-management library for the VIEWS conflict forecasting platform."
 optional = false
 python-versions = "<3.15,>=3.11"
 groups = ["main"]
 files = [
-    {file = "views_pipeline_core-3.6.0-py3-none-any.whl", hash = "sha256:fe17f5d415a2528db022618d3258171629b30559e254e5522336e9a8d3c750f3"},
-    {file = "views_pipeline_core-3.6.0.tar.gz", hash = "sha256:237b5e4d020b12c6cc5e052f5bc635c0d60961411f47787aebe0863e3f8e30da"},
+    {file = "views_pipeline_core-3.7.0-py3-none-any.whl", hash = "sha256:9efcb8ceb05ceaeb0a34d596f28c2eb51c1e706fee70bf6117ce07f0aab170ef"},
+    {file = "views_pipeline_core-3.7.0.tar.gz", hash = "sha256:7cebf3217149b8652348d8752e77783c80e5c2b1c8a7c1d3afbbfc1bd55345fb"},
 ]
 
 [package.dependencies]
@@ -3723,4 +3723,4 @@ test = ["pytest", "websockets"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "53b357efb60a721a6295f0cd19dab69294b0b57b4f1ce35f8bfcb67012bfe13e"
+content-hash = "b67b4d90299a78050e35594ccd65321eb752590925f582317ea434bbeaf0a635"

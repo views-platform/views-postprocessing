@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "views-postprocessing"
-version = "1.5.2"
+version = "1.6.0"
 description = ""
 authors = [
     "Dylan Pinheiro <dylpin@prio.org>",
@@ -68,7 +68,15 @@ python = ">=3.11,<3.15"
 # in `modules/appwrite/provisioning.py` at that tag). #327 needs no provisioning run —
 # `file.py:26` states the upload path "creates no containers", and CRAF'd's table and
 # bucket already exist, verified by the views-crafdapi session 2026-11-25.
-views-pipeline-core = {version = ">=3.6.0,<4.0.0", extras = ["appwrite"]}
+#
+# FLOOR RAISED 3.6.0 -> 3.7.0 on 2026-12-21 by #384, and it is a REQUIREMENT too. The FAO
+# delivery uploads two more history files, in store categories `historical_country` and
+# `historical_admin1`. pipeline-core's `FileMetadata` holds a closed list of categories:
+# 3.6.0 refuses both (`modules/datastore/datastore.py:175`), and only at the upload, after
+# the forecast is stored. 3.7.0 accepts them (Simon's decision, 2026-12-21: the closed list
+# grows, rather than the tables using the free `type` field). Below 3.7.0 the FAO delivery
+# cannot deliver its history.
+views-pipeline-core = {version = ">=3.7.0,<4.0.0", extras = ["appwrite"]}
 # Widened from `<3` on 2026-11-02 (#324, filed from views-models). The cap was not
 # harmless: views-models' pod runners require views-frames >= 3.0.0, so `<3` meant this
 # repo could not be installed alongside the ensemble lane that produces its input.

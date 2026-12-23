@@ -68,6 +68,11 @@ _MACHINERY = (
     "views_postprocessing.contract.frame_extraction",
     "views_postprocessing.contract.track_a_source",
     "views_postprocessing.contract.historical",
+    # #384: the two death tables delivered beside the per-cell history, and the fetch of
+    # the data factory's reference set they are copied from. Partner-neutral: CRAF'd asked
+    # for the same tables (issue 384), so a clone reuses both as they are.
+    "views_postprocessing.contract.history_tables",
+    "views_postprocessing.contract.reference_set",
     "views_postprocessing.contract.gaul_lookup",
     "views_postprocessing.contract.gaul_schema",
     "views_postprocessing.contract.launch_config",
