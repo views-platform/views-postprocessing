@@ -9,6 +9,37 @@ This file exists because the version number was the only signal a consumer got
 (register C-111). Releases before 1.2.0 are summarised from their tags rather than
 reconstructed in detail.
 
+## 1.6.0 — 2026-12-23
+
+**The FAO delivery uploads two more files, before the per-cell history.** Beside
+`historical_dataset_<ts>.parquet` it now uploads `historical_country_<ts>.parquet` (store
+category `historical_country`) and `historical_admin1_<ts>.parquet` (category
+`historical_admin1`). They hold recorded deaths per country and per province, counted by
+views-datafactory from each event's own coordinates and copied unchanged from the reference
+set beside the store (`ged_*_best` renamed `lr_ged_*`, cut to the per-cell file's months).
+Nothing is added up from cells. The two tables are uploaded first and the per-cell file last,
+so a stored per-cell file never names a table that is not there (#384).
+
+**All three files carry a Parquet key, `views_history`.** It is JSON naming the kind, the
+lookup stamp, the contract version, the build commit, the source digest and the last complete
+month. The per-cell file's entry also names both tables by filename and sha256.
+
+**A run that passed on 1.5.2 can now stop before anything is uploaded.** The delivery refuses
+when:
+
+- the per-cell history does not end at the store's last complete month. For the December
+  2026 run, views-models' FAO postprocessor must say `LAST_COMPLETE_MONTH = 563`; at 562 it
+  stops;
+- the store, its `index.json` and `admin1_month.parquet` name different builds, or the store
+  changes build while it is read;
+- a table misses a place or a month, has a duplicate, a missing or negative count, or a code
+  with no name, or a province's deaths do not add up to its country's;
+- the reference set cannot be read. It is read over HTTP with the host's `~/.netrc` entry for
+  the store.
+
+**Requires views-pipeline-core 3.7.0 or later.** 3.6.0 refuses the two new store categories.
+Installing 1.6.0 into an environment with 3.6.0 upgrades it.
+
 ## 1.5.2 — 2026-12-16
 
 **Four border cells change country in every delivery, history and forecast.** Cell
