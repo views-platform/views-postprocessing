@@ -345,12 +345,12 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
             coverage.assert_complete_coverage(cells, expected, label=label)
 
     def _save_contract(self) -> dict:
-        """ADR-013 contract outbound (epic #105): the composed sink delivers the run.
+        """ADR-013 contract outbound (epic #105): stage and check everything, then upload
+        the history and its two tables, then the forecast with its manifest last (#396).
 
-        The §11.4 interlock is enforced by ``wire.sink`` itself: with the default
-        ``product.UPLOAD_ENABLED=False`` (overridable only by the explicit
-        ``wire_upload_enabled`` launch-config key), artifacts are staged locally and
-        ZERO store calls occur. First live enablement is gated on C-161 closure.
+        The §11.4 interlock: with the default ``product.UPLOAD_ENABLED=False``
+        (overridable only by the explicit ``wire_upload_enabled`` launch-config key),
+        no store is built, artifacts are staged locally and ZERO store calls occur.
         """
         if self._forecast_resolution is None:
             raise ValueError(
@@ -373,18 +373,15 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
         run_dir = wire_dir / next(iter(self._forecast_resolution.values())).run_id
         run_dir.mkdir(parents=True, exist_ok=True)
         staged, hist_description = self._build_historical_artifact(run_dir, lookup)
-        # The wire is partner-neutral (#153): the manager supplies FAO's product
-        # facts explicitly rather than the mechanism reaching for them.
-        summary = wire_sink.deliver_run(
-            self._forecast_resolution,
-            lookup=lookup,
-            staging_dir=wire_dir,
-            consumer_name=product.CONSUMER_DOCUMENT_NAME,
-            s_min=product.S_MIN,
-            store=store,
-            upload_enabled=upload_enabled,
+        # The forecast is staged and every one of its gates passed before the first upload.
+        # The wire is partner-neutral (#153): the manager supplies FAO's product facts.
+        summary = wire_sink.stage_run(
+            self._forecast_resolution, lookup=lookup, staging_dir=wire_dir, s_min=product.S_MIN,
         )
         if upload_enabled:
+            # History first, forecast last (#396): a refusal anywhere leaves the consumer on
+            # the previous delivery. The previous forecast manifest stays the newest until
+            # this run's is stored, and the consumer refuses a history that overlaps it.
             hist_file_id, history_objects = history_tables.upload(
                 store, staged,
                 # The DECLARED consumer name, not `self._model_path.model_name` (register
@@ -393,17 +390,21 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
                 targets=list(self.configs.get("targets", [])),
                 description=hist_description,
             )
-            logger.info("uploaded %s and its two tables (run %s)", staged.historical, summary["run_id"])
+            logger.info("uploaded %s and its two tables; the forecast follows", staged.historical)
+            summary = wire_sink.upload_run(
+                summary, store=store, consumer_name=product.CONSUMER_DOCUMENT_NAME,
+            )
             # C-94: nothing above observes the OUTCOME of an upload. Every call
             # reported success in run-0 too, and the historical leg still stranded.
             _assert_delivery_is_findable(
                 self._model_path,
                 product.CONSUMER_DOCUMENT_NAME,
                 {"forecast": summary["manifest_file_id"], "historical": hist_file_id},
-                [*summary["uploaded_objects"], *history_objects],
+                [*history_objects, *summary["uploaded_objects"]],
             )
         else:
-            logger.info("Interlock holding: history and its two tables staged in %s.", run_dir)
+            logger.info("Interlock holding: forecast, history and its two tables staged in %s, "
+                        "ZERO store calls.", run_dir)
         summary["historical"] = staged.historical
         summary["historical_tables"] = {k: v["filename"] for k, v in staged.tables.items()}
         return summary

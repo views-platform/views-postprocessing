@@ -9,6 +9,19 @@ This file exists because the version number was the only signal a consumer got
 (register C-111). Releases before 1.2.0 are summarised from their tags rather than
 reconstructed in detail.
 
+## Unreleased
+
+**The FAO delivery uploads its history before its forecast (#396).** The order is now: the
+country table, the province table, the per-cell history, then the forecast shards, the sidecar
+and the run manifest last. In 1.6.0 the forecast went first, so a history upload refused after
+the forecast manifest was stored left the consumer serving a new forecast with an old history.
+Now a refusal anywhere leaves the previous delivery current: the previous forecast manifest
+stays the newest until this run's is stored.
+
+Every check still runs before the first upload. The forecast is staged and gated (draws,
+run-level facts, sidecar parity) before the history goes up, so a refused forecast uploads
+nothing. A partner watching the bucket sees the history's three files arrive first.
+
 ## 1.6.0 — 2026-12-23
 
 **The FAO delivery uploads two more files, before the per-cell history.** Beside

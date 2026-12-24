@@ -130,11 +130,33 @@ def deliver_run(
     store=None,
     upload_enabled: bool = False,
 ) -> dict:
-    """Deliver one run to `unfao_bucket` (or stage it, when the interlock holds).
+    """Deliver one run to the partner bucket (or stage it, when the interlock holds).
 
     ``per_target`` maps target → lease (``.run_id``, ``.load()``); production
     leases come from ``source_selection.resolve_run``, tests pass trivial ones.
     Returns a summary dict (run_id, records, ``uploaded`` flag, staging path).
+
+    ``stage_run`` then ``upload_run``. A caller that must upload something else
+    between the two — after every check has passed, before the first forecast byte —
+    calls them itself (the FAO manager does, for its history: #396).
+    """
+    summary = stage_run(per_target, lookup=lookup, staging_dir=staging_dir, s_min=s_min)
+    if not upload_enabled:
+        logger.info(
+            "ADR-013 upload interlock holding (upload_enabled=False): run %s staged "
+            "at %s, ZERO store calls. First live enablement is gated on C-161.",
+            summary["run_id"],
+            summary["staging_dir"],
+        )
+        return summary
+    return upload_run(summary, store=store, consumer_name=consumer_name)
+
+
+def stage_run(per_target: dict, *, lookup, staging_dir: Path, s_min: int) -> dict:
+    """Load, gate and stage one run: shards, sidecar, run manifest. ZERO store calls.
+
+    Every refusal the forecast leg has (§6 draws, run-level facts, sidecar parity)
+    fires here, so a caller can finish all checks before its first upload.
     """
     if not per_target:
         raise SinkError("empty run: no targets to deliver.")
@@ -212,17 +234,21 @@ def deliver_run(
         "uploaded": False,
     }
 
-    # 6. Upload — behind the §11.4 interlock; shards → sidecar → manifest LAST.
-    if not upload_enabled:
-        logger.info(
-            "ADR-013 upload interlock holding (upload_enabled=False): run %s staged "
-            "at %s, ZERO store calls. First live enablement is gated on C-161.",
-            run_id,
-            staging,
-        )
-        return summary
+    return summary
+
+
+def upload_run(summary: dict, *, store, consumer_name: str) -> dict:
+    """Upload a run ``stage_run`` staged: shards → sidecar → run manifest LAST.
+
+    Returns the summary with ``manifest_file_id``, ``uploaded_objects`` and
+    ``uploaded=True``. A failure part-way raises ``TornRunError`` naming what landed.
+    """
     if store is None:
         raise SinkError("upload enabled but no store provided — refusing to guess.")
+    run_id, staging = summary["run_id"], Path(summary["staging_dir"])
+    shard_records, sidecar_file = summary["shards"], summary["sidecar"]["name"]
+    manifest_file, run_targets = summary["manifest"], summary["targets"]
+    summary = dict(summary)
 
     common = {"name": consumer_name, "category": "forecast", "loa": "pgm"}
 
@@ -246,11 +272,11 @@ def deliver_run(
 
     for record in shard_records:
         _upload(record["name"], SHARD_DOC_TYPE, [record["target"]])
-    _upload(sidecar_file, SIDECAR_DOC_TYPE, list(per_target))
+    _upload(sidecar_file, SIDECAR_DOC_TYPE, list(run_targets))
     # The manifest is uploaded LAST, so it is the newest `category="forecast"` document
     # in the store — which is exactly what the consumer's query returns. Carried out so
     # the C-94 read-back can assert the consumer would find THIS run (register C-94).
-    summary["manifest_file_id"] = _upload(manifest_file, MANIFEST_DOC_TYPE, list(per_target))
+    summary["manifest_file_id"] = _upload(manifest_file, MANIFEST_DOC_TYPE, list(run_targets))
     # The ledger leaves with the summary so the manager can verify EVERY object by
     # filename, not just the commit marker (C-94, #312). It already exists for the
     # torn-run refusal; carrying it out costs nothing and is the only record of what
