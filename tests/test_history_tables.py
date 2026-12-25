@@ -271,7 +271,7 @@ def test_the_manager_builds_all_three_files_before_the_first_upload():
     """Every file, the forecast's included, is staged and checked before any upload (#396);
     the order of the uploads themselves is measured in test_delivery_order."""
     save = _save_source()
-    first_upload = min(_line_of_call(save, "upload") + _line_of_call(save, "upload_run"))
+    first_upload = min(_line_of_call(save, "_upload_history") + _line_of_call(save, "upload_run"))
     assert max(_line_of_call(save, "_build_historical_artifact")) < first_upload
     assert max(_line_of_call(save, "stage_run")) < first_upload
 

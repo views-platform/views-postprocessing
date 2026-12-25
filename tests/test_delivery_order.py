@@ -23,6 +23,8 @@ import pytest
 
 from views_postprocessing.contract.frames import build_prediction_frame
 from views_postprocessing.contract.gaul_schema import CODE_COLS, COORD_COLS, METADATA_COLS
+from views_postprocessing.contract.wire.sink import TornRunError
+from views_postprocessing.delivery.draws import DrawsCollapseError
 
 unfao = pytest.importorskip(
     "views_postprocessing.unfao.managers.unfao",
@@ -62,17 +64,22 @@ def _lookup() -> pa.Table:
 
 
 class _RecordingStore:
-    def __init__(self):
-        self.calls = []
+    """Records every upload; ``refuse_at`` (1-based) refuses that call, as Appwrite did on 19 Dec."""
+
+    def __init__(self, refuse_at=None):
+        self.calls, self.refused, self.refuse_at = [], [], refuse_at
 
     def upload(self, path, **kw):
         assert path.exists(), f"{path.name} was uploaded before it was staged"
+        if self.refuse_at == len(self.calls) + 1:
+            self.refused.append(kw)
+            raise RuntimeError("limit_file_size_exceeded (simulated)")
         self.calls.append(kw)
         return f"id-{len(self.calls)}"
 
 
-def _run_save(tmp_path, monkeypatch, *, sample_count, upload_enabled=True):
-    store = _RecordingStore()
+def _run_save(tmp_path, monkeypatch, *, sample_count, upload_enabled=True, refuse_at=None):
+    store = _RecordingStore(refuse_at)
     built, verified = [], []
     monkeypatch.setattr(unfao, "_build_partner_store", lambda model_path: built.append(1))
     monkeypatch.setattr(unfao, "_ContractStorePort", lambda datastore: store)
@@ -126,7 +133,7 @@ def test_the_read_back_covers_every_uploaded_object(tmp_path, monkeypatch):
 def test_a_refused_forecast_uploads_nothing_not_even_the_history(tmp_path, monkeypatch):
     """The new order's one risk: the history must not go up when the forecast would refuse."""
     run = _run_save(tmp_path, monkeypatch, sample_count=product.S_MIN - 1)
-    assert run.error is not None, "a collapsed ensemble must be refused (§6)"
+    assert isinstance(run.error, DrawsCollapseError), f"refused by the §6 gate, not {run.error!r}"
     assert run.store.calls == [], (
         f"{len(run.store.calls)} upload(s) before the forecast's own gate refused the run"
     )
@@ -137,3 +144,27 @@ def test_the_interlock_builds_no_store_and_calls_nothing(tmp_path, monkeypatch):
     assert run.error is None, run.error
     assert run.built == [] and run.store.calls == [] and run.verified == []
     assert run.summary["uploaded"] is False
+
+
+def test_a_forecast_refused_after_the_history_names_the_history_as_landed(tmp_path, monkeypatch, caplog):
+    """The store is not clean when the forecast's first upload fails: the history is in it."""
+    with caplog.at_level("ERROR"):
+        run = _run_save(tmp_path, monkeypatch, sample_count=product.S_MIN, refuse_at=4)
+    assert isinstance(run.error, TornRunError), run.error
+    assert run.store.refused[0]["category"] == "forecast"
+    message = str(run.error)
+    assert "Nothing is confirmed" not in message
+    for i, name in enumerate(_HISTORY, start=1):
+        assert f"{name}#id-{i}" in message
+        assert f"name={name} file_id=id-{i}" in caplog.text, "the ERROR ledger must carry the history"
+    assert run.verified == []
+
+
+def test_a_history_refused_part_way_is_a_torn_run_and_the_forecast_is_not_tried(tmp_path, monkeypatch):
+    run = _run_save(tmp_path, monkeypatch, sample_count=product.S_MIN, refuse_at=3)
+    assert isinstance(run.error, TornRunError), run.error
+    assert run.store.refused[0]["category"] == "historical"
+    assert [c["category"] for c in run.store.calls] == ["historical_country", "historical_admin1"]
+    message = str(run.error)
+    assert f"{_HISTORY[0]}#id-1" in message and f"{_HISTORY[1]}#id-2" in message
+    assert repr(_HISTORY[2]) in message

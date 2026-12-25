@@ -151,6 +151,18 @@ def _assert_delivery_is_findable(
     )
 
 
+def _upload_history(store, staged, forecast_summary: dict, **kwargs):
+    """The history leg (#396: first). A refusal part-way is reported as the run's torn-run
+    error, naming what landed, exactly as a forecast tear is (C-105)."""
+    try:
+        return history_tables.upload(store, staged, **kwargs)
+    except history_tables.HistoryUploadError as exc:
+        total = len(staged.tables) + 1 + len(forecast_summary["shards"]) + 2
+        raise wire_sink.torn_run_error(
+            forecast_summary["run_id"], exc.failed_on, exc.landed, total, exc.cause
+        ) from exc
+
+
 class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
     def __init__(
         self,
@@ -382,8 +394,8 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
             # History first, forecast last (#396): a refusal anywhere leaves the consumer on
             # the previous delivery. The previous forecast manifest stays the newest until
             # this run's is stored, and the consumer refuses a history that overlaps it.
-            hist_file_id, history_objects = history_tables.upload(
-                store, staged,
+            hist_file_id, history_objects = _upload_history(
+                store, staged, summary,
                 # The DECLARED consumer name, not `self._model_path.model_name` (register
                 # C-77): the views-models directory name only happens to match it today.
                 name=product.CONSUMER_DOCUMENT_NAME,
@@ -393,6 +405,7 @@ class UNFAOPostProcessorManager(PostprocessorManager, ForecastingModelManager):
             logger.info("uploaded %s and its two tables; the forecast follows", staged.historical)
             summary = wire_sink.upload_run(
                 summary, store=store, consumer_name=product.CONSUMER_DOCUMENT_NAME,
+                already_uploaded=history_objects,
             )
             # C-94: nothing above observes the OUTCOME of an upload. Every call
             # reported success in run-0 too, and the historical leg still stranded.

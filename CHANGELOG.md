@@ -15,12 +15,17 @@ reconstructed in detail.
 country table, the province table, the per-cell history, then the forecast shards, the sidecar
 and the run manifest last. In 1.6.0 the forecast went first, so a history upload refused after
 the forecast manifest was stored left the consumer serving a new forecast with an old history.
-Now a refusal anywhere leaves the previous delivery current: the previous forecast manifest
-stays the newest until this run's is stored.
+Now the previous forecast manifest stays the newest until this run's is stored. Whether the
+consumer then keeps serving the previous delivery is the consumer's behaviour: views-faoapi
+reports its running service does (marked degraded), but a restart in that state does not yet.
 
 Every check still runs before the first upload. The forecast is staged and gated (draws,
 run-level facts, sidecar parity) before the history goes up, so a refused forecast uploads
 nothing. A partner watching the bucket sees the history's three files arrive first.
+
+A refused upload anywhere in the delivery now raises one torn-run error (`TornRunError`) that
+names every object already in the store, the history's included, and logs them at ERROR. A
+history upload refused part-way used to raise the store's own error and name nothing.
 
 ## 1.6.0 — 2026-12-23
 

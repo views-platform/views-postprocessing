@@ -67,7 +67,7 @@ class TornRunError(RuntimeError):
     """
 
 
-def _torn_run_error(run_id, failed_on, uploaded, total, exc) -> TornRunError:
+def torn_run_error(run_id, failed_on, uploaded, total, exc) -> TornRunError:
     """The refusal for a run that died mid-upload, naming what may be left (C-105).
 
     The contract handles the *consumer's* side correctly and by design: the run manifest
@@ -113,7 +113,8 @@ def _torn_run_error(run_id, failed_on, uploaded, total, exc) -> TornRunError:
         "fails, which is the C-79 orphan shape. Check for it as well as anything listed above; "
         "it is the likeliest orphan of the whole run.\n"
         "The manifest upload did not report success, so the consumer almost certainly "
-        "cannot see this run (§4.2 — the manifest is the commit marker). Verify that "
+        "cannot see this run's forecast (§4.2 — the manifest is the commit marker). A "
+        "per-cell history file listed above CAN be selected by the consumer (#396). Verify that "
         "before re-running: a re-run uploads every object again under the same names, "
         "and whether the store supersedes or duplicates is not something this "
         "repository asserts. See docs/operations/correction_procedure.md and C-105."
@@ -237,11 +238,15 @@ def stage_run(per_target: dict, *, lookup, staging_dir: Path, s_min: int) -> dic
     return summary
 
 
-def upload_run(summary: dict, *, store, consumer_name: str) -> dict:
+def upload_run(summary: dict, *, store, consumer_name: str, already_uploaded: list = ()) -> dict:
     """Upload a run ``stage_run`` staged: shards → sidecar → run manifest LAST.
 
     Returns the summary with ``manifest_file_id``, ``uploaded_objects`` and
     ``uploaded=True``. A failure part-way raises ``TornRunError`` naming what landed.
+
+    ``already_uploaded``: objects an earlier leg of the same delivery put in the store (the FAO
+    history, #396). They are not this run's objects, but a tear must name them too: the store
+    is not clean just because this was the first forecast upload.
     """
     if store is None:
         raise SinkError("upload enabled but no store provided — refusing to guess.")
@@ -255,7 +260,8 @@ def upload_run(summary: dict, *, store, consumer_name: str) -> dict:
     # The ledger is kept in memory as well as in the log, so a torn run can say what
     # it left behind rather than leaving an operator to diff the bucket (C-105).
     uploaded: list[dict] = []
-    total = len(shard_records) + 2  # shards + sidecar + manifest
+    prior = list(already_uploaded)
+    total = len(prior) + len(shard_records) + 2  # earlier legs + shards + sidecar + manifest
 
     def _upload(file_name: str, doc_type: str, targets: list):
         try:
@@ -263,7 +269,7 @@ def upload_run(summary: dict, *, store, consumer_name: str) -> dict:
                 staging / file_name, filename=file_name, doc_type=doc_type, targets=targets, **common
             )
         except Exception as exc:
-            raise _torn_run_error(run_id, file_name, uploaded, total, exc) from exc
+            raise torn_run_error(run_id, file_name, [*prior, *uploaded], total, exc) from exc
         uploaded.append({"name": file_name, "file_id": file_id, "doc_type": doc_type})
         logger.info(  # the ledger — file_id included, it is the only persistent record
             "uploaded %s (type=%s, run=%s, file_id=%s)", file_name, doc_type, run_id, file_id
