@@ -120,6 +120,9 @@ def test_the_history_goes_up_first_and_the_forecast_manifest_last(tmp_path, monk
     assert set(categories[3:]) == {"forecast"}, "nothing of the history may follow the forecast"
     assert run.store.calls[-1]["doc_type"] == "sampled_forecast_manifest"
     assert [c["doc_type"] for c in run.store.calls[3:-1]].count("sampled_forecast_sidecar") == 1
+    run_level = [c for c in run.store.calls if c["doc_type"] != "sampled_forecast_shard"][3:]
+    assert [c["targets"] for c in run_level] == [["lr_ged_sb", "lr_ged_ns"]] * 2, "sidecar, manifest"
+    assert run.summary["uploaded"] is True
 
 
 def test_the_read_back_covers_every_uploaded_object(tmp_path, monkeypatch):
