@@ -11,6 +11,8 @@ reconstructed in detail.
 
 ## Unreleased
 
+## 1.6.1 — 2026-12-26
+
 **The FAO delivery uploads its history before its forecast (#396).** The order is now: the
 country table, the province table, the per-cell history, then the forecast shards, the sidecar
 and the run manifest last. In 1.6.0 the forecast went first, so a history upload refused after
