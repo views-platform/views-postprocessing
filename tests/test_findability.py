@@ -443,9 +443,9 @@ def test_the_sink_carries_its_upload_ledger_out():
     """The ledger already existed for the torn-run refusal (C-105) and stayed local.
     The manager cannot verify what it is not told."""
     source = (_REPO / "views_postprocessing" / "contract" / "wire" / "sink.py").read_text()
-    deliver = _function_source(source, "deliver_run")
+    deliver = _function_source(source, "upload_run")
     assert 'summary["uploaded_objects"]' in deliver, (
-        "deliver_run no longer exports the upload ledger, so the #312 per-object "
+        "upload_run no longer exports the upload ledger, so the #312 per-object "
         "preflight has nothing to check against"
     )
 

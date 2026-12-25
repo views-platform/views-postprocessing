@@ -350,28 +350,39 @@ def stage(directory, per_cell: pa.Table, *, facts: BuildFacts | None, files: dic
     return StagedHistory(directory, historical_name, declared, months, facts)
 
 
+class HistoryUploadError(RuntimeError):
+    """A history upload failed part-way. ``landed`` lists what is already in the store."""
+
+    def __init__(self, failed_on: str, landed: list, exc: Exception):
+        super().__init__(f"{failed_on!r} failed ({type(exc).__name__}: {exc})")
+        self.failed_on, self.landed, self.cause = failed_on, list(landed), exc
+
+
 def upload(store, staged: StagedHistory, *, name: str, targets: list, description: str):
     """Upload the tables, then the per-cell file. Returns the per-cell file's id and a record
     of every object uploaded, for the read-back (``delivery/findability``).
 
     Order: views-faoapi finds the tables through the per-cell file's declaration, so a stored
     per-cell file must never name a table that is not there yet.
+
+    A refused upload raises ``HistoryUploadError`` carrying what landed before it, so the
+    caller's torn-run report names it (#396: the history is the delivery's first leg).
     """
     objects = []
-    for kind, declared in staged.tables.items():
-        category = CATEGORIES[kind]
-        file_id = store.upload(
-            staged.directory / declared["filename"], filename=declared["filename"], name=name,
-            doc_type="model", category=category, loa=kind, targets=list(DEATHS.values()),
-            description=staged.table_description(kind),
-        )
-        objects.append({"name": declared["filename"], "file_id": file_id,
+
+    def _upload(filename, category, **kw):
+        try:
+            file_id = store.upload(staged.directory / filename, filename=filename, name=name,
+                                   doc_type="model", category=category, **kw)
+        except Exception as exc:
+            raise HistoryUploadError(filename, objects, exc) from exc
+        objects.append({"name": filename, "file_id": file_id,
                         "doc_type": "model", "category": category})
-    file_id = store.upload(
-        staged.directory / staged.historical, filename=staged.historical, name=name,
-        doc_type="model", category="historical", loa="pgm", targets=targets,
-        description=description,
-    )
-    objects.append({"name": staged.historical, "file_id": file_id,
-                    "doc_type": "model", "category": "historical"})
+        return file_id
+
+    for kind, declared in staged.tables.items():
+        _upload(declared["filename"], CATEGORIES[kind], loa=kind,
+                targets=list(DEATHS.values()), description=staged.table_description(kind))
+    file_id = _upload(staged.historical, "historical", loa="pgm", targets=targets,
+                      description=description)
     return file_id, objects

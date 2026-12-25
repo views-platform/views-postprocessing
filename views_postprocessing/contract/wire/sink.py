@@ -67,7 +67,7 @@ class TornRunError(RuntimeError):
     """
 
 
-def _torn_run_error(run_id, failed_on, uploaded, total, exc) -> TornRunError:
+def torn_run_error(run_id, failed_on, uploaded, total, exc) -> TornRunError:
     """The refusal for a run that died mid-upload, naming what may be left (C-105).
 
     The contract handles the *consumer's* side correctly and by design: the run manifest
@@ -113,7 +113,8 @@ def _torn_run_error(run_id, failed_on, uploaded, total, exc) -> TornRunError:
         "fails, which is the C-79 orphan shape. Check for it as well as anything listed above; "
         "it is the likeliest orphan of the whole run.\n"
         "The manifest upload did not report success, so the consumer almost certainly "
-        "cannot see this run (§4.2 — the manifest is the commit marker). Verify that "
+        "cannot see this run's forecast (§4.2 — the manifest is the commit marker). A "
+        "per-cell history file listed above CAN be selected by the consumer (#396). Verify that "
         "before re-running: a re-run uploads every object again under the same names, "
         "and whether the store supersedes or duplicates is not something this "
         "repository asserts. See docs/operations/correction_procedure.md and C-105."
@@ -130,11 +131,33 @@ def deliver_run(
     store=None,
     upload_enabled: bool = False,
 ) -> dict:
-    """Deliver one run to `unfao_bucket` (or stage it, when the interlock holds).
+    """Deliver one run to the partner bucket (or stage it, when the interlock holds).
 
     ``per_target`` maps target → lease (``.run_id``, ``.load()``); production
     leases come from ``source_selection.resolve_run``, tests pass trivial ones.
     Returns a summary dict (run_id, records, ``uploaded`` flag, staging path).
+
+    ``stage_run`` then ``upload_run``. A caller that must upload something else
+    between the two — after every check has passed, before the first forecast byte —
+    calls them itself (the FAO manager does, for its history: #396).
+    """
+    summary = stage_run(per_target, lookup=lookup, staging_dir=staging_dir, s_min=s_min)
+    if not upload_enabled:
+        logger.info(
+            "ADR-013 upload interlock holding (upload_enabled=False): run %s staged "
+            "at %s, ZERO store calls. First live enablement is gated on C-161.",
+            summary["run_id"],
+            summary["staging_dir"],
+        )
+        return summary
+    return upload_run(summary, store=store, consumer_name=consumer_name)
+
+
+def stage_run(per_target: dict, *, lookup, staging_dir: Path, s_min: int) -> dict:
+    """Load, gate and stage one run: shards, sidecar, run manifest. ZERO store calls.
+
+    Every refusal the forecast leg has (§6 draws, run-level facts, sidecar parity)
+    fires here, so a caller can finish all checks before its first upload.
     """
     if not per_target:
         raise SinkError("empty run: no targets to deliver.")
@@ -212,24 +235,33 @@ def deliver_run(
         "uploaded": False,
     }
 
-    # 6. Upload — behind the §11.4 interlock; shards → sidecar → manifest LAST.
-    if not upload_enabled:
-        logger.info(
-            "ADR-013 upload interlock holding (upload_enabled=False): run %s staged "
-            "at %s, ZERO store calls. First live enablement is gated on C-161.",
-            run_id,
-            staging,
-        )
-        return summary
+    return summary
+
+
+def upload_run(summary: dict, *, store, consumer_name: str, already_uploaded: list = ()) -> dict:
+    """Upload a run ``stage_run`` staged: shards → sidecar → run manifest LAST.
+
+    Returns the summary with ``manifest_file_id``, ``uploaded_objects`` and
+    ``uploaded=True``. A failure part-way raises ``TornRunError`` naming what landed.
+
+    ``already_uploaded``: objects an earlier leg of the same delivery put in the store (the FAO
+    history, #396). They are not this run's objects, but a tear must name them too: the store
+    is not clean just because this was the first forecast upload.
+    """
     if store is None:
         raise SinkError("upload enabled but no store provided — refusing to guess.")
+    run_id, staging = summary["run_id"], Path(summary["staging_dir"])
+    shard_records, sidecar_file = summary["shards"], summary["sidecar"]["name"]
+    manifest_file, run_targets = summary["manifest"], summary["targets"]
+    summary = dict(summary)
 
     common = {"name": consumer_name, "category": "forecast", "loa": "pgm"}
 
     # The ledger is kept in memory as well as in the log, so a torn run can say what
     # it left behind rather than leaving an operator to diff the bucket (C-105).
     uploaded: list[dict] = []
-    total = len(shard_records) + 2  # shards + sidecar + manifest
+    prior = list(already_uploaded)
+    total = len(prior) + len(shard_records) + 2  # earlier legs + shards + sidecar + manifest
 
     def _upload(file_name: str, doc_type: str, targets: list):
         try:
@@ -237,7 +269,7 @@ def deliver_run(
                 staging / file_name, filename=file_name, doc_type=doc_type, targets=targets, **common
             )
         except Exception as exc:
-            raise _torn_run_error(run_id, file_name, uploaded, total, exc) from exc
+            raise torn_run_error(run_id, file_name, [*prior, *uploaded], total, exc) from exc
         uploaded.append({"name": file_name, "file_id": file_id, "doc_type": doc_type})
         logger.info(  # the ledger — file_id included, it is the only persistent record
             "uploaded %s (type=%s, run=%s, file_id=%s)", file_name, doc_type, run_id, file_id
@@ -246,11 +278,11 @@ def deliver_run(
 
     for record in shard_records:
         _upload(record["name"], SHARD_DOC_TYPE, [record["target"]])
-    _upload(sidecar_file, SIDECAR_DOC_TYPE, list(per_target))
+    _upload(sidecar_file, SIDECAR_DOC_TYPE, list(run_targets))
     # The manifest is uploaded LAST, so it is the newest `category="forecast"` document
     # in the store — which is exactly what the consumer's query returns. Carried out so
     # the C-94 read-back can assert the consumer would find THIS run (register C-94).
-    summary["manifest_file_id"] = _upload(manifest_file, MANIFEST_DOC_TYPE, list(per_target))
+    summary["manifest_file_id"] = _upload(manifest_file, MANIFEST_DOC_TYPE, list(run_targets))
     # The ledger leaves with the summary so the manager can verify EVERY object by
     # filename, not just the commit marker (C-94, #312). It already exists for the
     # torn-run refusal; carrying it out costs nothing and is the only record of what
