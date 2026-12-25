@@ -157,6 +157,7 @@ def test_a_forecast_refused_after_the_history_names_the_history_as_landed(tmp_pa
     assert run.store.refused[0]["category"] == "forecast"
     message = str(run.error)
     assert "Nothing is confirmed" not in message
+    assert "3 of 9 objects" in message, "3 history files landed of 3 + 4 shards + sidecar + manifest"
     for i, name in enumerate(_HISTORY, start=1):
         assert f"{name}#id-{i}" in message
         assert f"name={name} file_id=id-{i}" in caplog.text, "the ERROR ledger must carry the history"
